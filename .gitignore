@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+logs/
+build/
+dist/
+*.key
+.env*
+*.log
+desktop.ini
+*.json.bak
+settings*.json
+feeds*.json
+history*.json
+favorites*.json
