@@ -91,13 +91,92 @@ class SecurityTests(unittest.TestCase):
         app.save_settings(dict(ai_provider='custom1',custom1_model='base', custom1_url='https://example.org/v1'))
         routes = dict.fromkeys(app.FEATURES, '')
         routes['summary_model'] = '@custom1/org/model'
-        payload = dict(routes, remember_routes=True)
+        payload = dict(routes, remember_routes='昼')
         self.assertEqual(self.client.post('/api/settings', json=dict(remember_routes=True)).status_code, 400)
         self.assertEqual(self.client.post('/api/settings', json=payload,
                          environ_base={'REMOTE_ADDR':'192.168.1.4'},headers={'Origin':'http://localhost'}).status_code,403)
         self.assertTrue(self.client.post('/api/settings', json=payload).json['success'])
-        saved = app.load_settings()['route_preset']
+        saved = app.load_settings()['route_presets']['昼']
         self.assertEqual(saved, dict(provider='custom1',revision='',temperatures={},routes=routes))
+
+    def test_named_presets(self):
+        app = self._storage()
+        routes = dict.fromkeys(app.FEATURES, '')
+        old = dict(routes=routes, temperatures={}, provider='ollama', revision='')
+        app.save_settings(dict(route_preset=old))
+        url = '/api/settings'
+        def post(**kw):
+            return self.client.post(url, json=kw).status_code
+        for name in (' ', 'x'*41, 1, {}, 'a\nb'):
+            self.assertEqual(post(**routes, remember_routes=name), 400)
+        self.assertEqual(post(**routes, remember_routes='夜'), 200)
+        self.assertEqual(post(delete_preset='夜'), 409)
+        local = self.client.get(url).json
+        self.assertEqual(local['route_presets']['自分の組み合わせ'], old)
+        self.assertIn('夜', local['route_presets'])
+        with app.app.test_request_context(url, environ_base={'REMOTE_ADDR':'192.168.1.4'}):
+            self.assertNotIn('route_presets', app.get_settings().json)
+        self.assertEqual(post(delete_preset='夜', presets_revision=local['presets_revision']), 200)
+        self.assertEqual(list(app.load_settings()['route_presets']), ['自分の組み合わせ'])
+
+    def test_mobile_preset_permissions(self):
+        app = self._storage()
+        url = '/api/settings'
+        settings = dict(self._lan_settings(), ai_provider='ollama', ai_layout='mixed',
+                        ollama_model='local', custom1_url='https://example.org/v1', custom1_model='base')
+        settings[app.ai.ENABLED] = True
+        remote = dict(environ_base={'REMOTE_ADDR':'192.168.1.4'}, headers=self._basic())
+        routes = dict.fromkeys(app.FEATURES, app.ai.QWEN)
+        routes['summary_model'] = '@custom1/demo'
+        def phone(**kw):
+            return self.client.post(url, json=kw, **remote).status_code
+        def pc(**kw):
+            revision = app.load_settings().get('presets_revision', '')
+            self.assertEqual(self.client.post(url,json=dict(kw,presets_revision=revision)).status_code,200)
+        def menu():
+            return self.client.get(url, **remote).json['mobile_presets']
+        with mock.patch.object(app, '_protect_secret', lambda v:v), mock.patch.object(app, '_unprotect_secret', lambda v:v):
+            app.save_settings(settings)
+            pc(**routes, remember_routes='外出', local_temperatures={app.ai.QWEN:.35})
+            pc(**dict.fromkeys(app.FEATURES, ''), remember_routes='PC限定')
+            self.assertEqual(menu(), [])
+            self.assertEqual(phone(share_preset='外出', allow=True, presets_revision=''),403)
+            self.assertEqual(phone(switch_preset='PC限定'),403)
+            pc(share_preset='外出',allow=True)
+            item, = menu()
+            visible = self.client.get(url, **remote).json
+            self.assertNotIn('route_presets', visible)
+            self.assertNotIn('presets_revision', visible)
+            self.assertNotIn('custom1_url', visible)
+            self.assertNotIn('PC限定', str(visible))
+            self.assertEqual(set(item), {'id','name','external','active'})
+            self.assertEqual(item['external'], ['summary_model'])
+            self.assertFalse(item['active'])
+            token = item['id']
+            self.assertEqual(self.client.post(url, json=dict(switch_preset=token),
+                             environ_base=remote['environ_base']).status_code,401)
+            self.assertEqual(phone(switch_preset=token, summary_model=''),403)
+            self.assertEqual(phone(switch_preset=token, theme='light'),403)
+            self.assertEqual(phone(switch_preset=token),200)
+            self.assertTrue(menu()[0]['active'])
+            self.assertEqual(app.load_settings()['summary_model'], '@custom1/demo')
+            pc(share_preset='外出',allow=False)
+            self.assertEqual(phone(switch_preset=token),403)
+            pc(share_preset='外出',allow=True)
+            self.assertNotEqual(token,menu()[0]['id'])
+            pc(**routes,remember_routes='外出')
+            self.assertEqual(menu(),[])
+            pc(share_preset='外出',allow=True)
+            pc(ollama_model='local-v2')
+            self.assertEqual(menu(),[])
+            pc(share_preset='外出',allow=True)
+            token = menu()[0]['id']
+            pc(**{app.ai.ENABLED:False})
+            self.assertEqual(phone(switch_preset=token),403)
+            pc(**{app.ai.ENABLED:True})
+            pc(delete_preset='外出')
+            self.assertEqual(phone(switch_preset=token),403)
+            self.assertEqual(menu(),[])
 
     def test_feature_definitions_match_prompts_and_tabs(self):
         app = self._storage()
