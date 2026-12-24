@@ -72,7 +72,7 @@ class SecurityTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         patch = mock.patch.multiple(app, _blocked_files=set(), _write_errors=set(),
                                     _history_cache=None, _read_cache=None,
-                                    _history_dirty=False, _read_dirty=False)
+                                    _history_dirty=False)
         patch.start()
         self.addCleanup(patch.stop)
         return app
@@ -1139,6 +1139,74 @@ class SecurityTests(unittest.TestCase):
         app.flush_history()
         self.assertEqual(path.read_bytes(), raw)
 
+    def test_read_all_committed_before_success(self):
+        a = self._storage()
+        urls = [f'https://example.org/{i}' for i in range(10181)]
+        many = '/api/read/mark_many'
+        self.assertEqual(self.client.post(many,json={'urls':urls+urls[:2]}).json['count'],len(urls))
+        a._read_cache = None
+        self.assertEqual(a.load_read(),urls)
+        with mock.patch.object(a.os,'replace',side_effect=PermissionError()):
+            self.assertEqual(self.client.post(many,json={'urls':['more']}).status_code,503)
+            self.assertEqual(self.client.post('/api/read/mark',json={'url':'one'}).status_code,503)
+        self.assertEqual(a.load_read(),urls)
+        self.assertTrue(self.client.post('/api/read/mark',json={'url':'one'}).json['success'])
+        a._read_cache = None
+        self.assertEqual(a.load_read(),urls+['one'])
+
+    def test_unsubscribed_and_future_picks(self):
+        a = self._storage()
+        url = 'https://example.org/rss'
+        now = a.datetime.now().strftime('%Y-%m-%d %H:%M')
+        item = dict(link=url+'/a', title='news', date=now)
+        a.merge_and_trim(url,[item,dict(item,link=url+'/b',date='2099-12-29 00:01')])
+        cache = dict(date=now[:10],recommendations=[item])
+        with mock.patch.object(a,'_registered_feed_urls',return_value={url}) as registered, \
+             mock.patch.object(a,'load_librarian_cache',return_value=cache):
+            self.assertEqual(a.get_todays_articles(),[item])
+            registered.return_value = set()
+            self.assertFalse(a.get_todays_articles())
+            self.assertFalse(self.client.get('/api/librarian/cache').json['success'])
+            self.assertEqual(len(a.load_history()[url]),2)
+
+    def test_feed_correction_and_no_permalink(self):
+        a = self._storage()
+        url = 'https://example.org/feed'
+        def fetch(items):
+            feed=a.feedparser.parse('<rss version="2.0"><channel><title>Site</title>'+items+'</channel></rss>')
+            with mock.patch.object(a,'is_safe_url',return_value=True), \
+                 mock.patch.object(a,'_is_registered_feed',return_value=True), \
+                 mock.patch.object(a.polite,'once',return_value=(feed,None)):
+                return self.client.post('/api/fetch',json={'url':url}).json
+        items=''.join(f'<item><title>news{i}</title><guid isPermaLink="false">{i}</guid></item>' for i in (1,2))
+        rows=fetch(items)['articles']
+        self.assertEqual(len({x['link'] for x in rows}),2)
+        self.assertTrue(all(x['link'].startswith('urn:shiori:') for x in rows))
+        self.assertEqual(fetch(items)['articles'],rows)
+        rows[0].update(translated_title='訳',ai_summary={'summary':'前の要約'},translated_content='本文')
+        a.save_history({url:rows})
+        self.assertIn('ai_summary',fetch(items)['articles'][0])
+        result=fetch(items.replace('news1','corrected'))['articles']
+        self.assertEqual(len(result),2)
+        self.assertEqual(result[0]['title'],'corrected')
+        self.assertFalse({'translated_title','translated_content','ai_summary'} & result[0].keys())
+        self.assertFalse(fetch('<item>')['success'])
+
+    def test_invalid_title_batch_never_saved(self):
+        a=self._storage()
+        item={'link':'https://example.org/news','title':'News'}
+        a.save_history({'source':[item]})
+        with mock.patch.object(a,'load_settings',return_value={a.ai.ENABLED:True,'ai_provider':'ollama','ollama_model':'demo'}), \
+             mock.patch.object(a.ai,'generate') as generate:
+            def run(raw):
+                generate.return_value=(raw,'demo',None)
+                return self.client.post('/api/translate_titles',json={'articles':[dict(title='News',url=item['link'])]}).json
+            for data in ('[]','[{"id":0,"translated_title":["a"]}]','[{"id":0,"translated_title":" "}]','[{"id":1,"translated_title":"a"}]'):
+                self.assertFalse(run(data)['success'])
+                self.assertNotIn('translated_title',item)
+            self.assertTrue(run('[{"id":0,"translated_title":"ニュース"}]')['success'])
+            self.assertEqual(item['translated_title'],'ニュース')
+
     def test_two_screens(self):
         import threading
         from concurrent.futures import ThreadPoolExecutor
@@ -1244,7 +1312,6 @@ class SecurityTests(unittest.TestCase):
         for path in paths:
             path.write_bytes(b'{')
         self.client.post('/api/read/mark', json={'url': 'test'})
-        app.flush_read()
         self.assertEqual(self.client.post('/api/settings', json={'theme': 'light'}).status_code, 503)
         self.assertEqual(self.client.post('/api/bookmarks/set', json={'article': {'link': 'https://example.org/'}, 'bookmarked': True}).status_code, 503)
         for path in paths:
@@ -1272,7 +1339,6 @@ class SecurityTests(unittest.TestCase):
                 self.assertEqual(len(result['articles']), 1)
             self.assertEqual(self.client.post('/api/bookmarks/set', json={'article': {'link': link}, 'bookmarked': True}).status_code, 200)
             self.client.post('/api/read/mark', json={'url': link})
-            app.flush_read()
             app.flush_history()
             app._history_cache = app._read_cache = None
             self.assertEqual(self.client.get('/api/feeds').json, cfg)

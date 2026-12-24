@@ -1010,6 +1010,12 @@
   #lib-header.compact .lib-slide-copy { bottom:10px; } #lib-header.compact .lib-slide-copy strong { font-size:16px; }
   #lib-header.compact .lib-slide-copy span { display:none; }
   #lib-header.compact .lib-live .lib-chara-img,#lib-header.compact #lib-seat-row.front .lib-chara-img { width:60px; height:60px; }
+  /* 復元した左右の列幅よりも中央の読みやすさを優先。広げると元の列幅に戻る。 */
+  @media (min-width:701px) {
+    .main > .content { min-width:320px; }
+    .main > .sidebar { flex-shrink:1; min-width:120px !important; }
+    .main > .article-pane { flex-shrink:1; min-width:180px !important; }
+  }
   .lib-footer { display:flex; align-items:center; gap:8px; padding:2px 10px 2px 5px; border-top:1px solid var(--border); }
   #lib-play { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none;
     height:30px; min-width:80px; border:0; border-radius:var(--r-pill); cursor:pointer;
@@ -1131,8 +1137,10 @@
     flex-shrink: 0; border: 2px solid var(--lib-color, var(--accent)); background: var(--bg3); }
   .lib-mini-text { font-size: var(--fs-s); line-height: 1.45; color: var(--text2); overflow: hidden;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
-  .lib-bubble-time { flex:1; min-width:0; max-height:48px; overflow:auto; overflow-wrap:anywhere;
+  .lib-bubble-time { flex:1; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:2px 12px; overflow-wrap:anywhere;
     font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--text3); text-align:right; }
+  .lib-bubble-time span { min-width:0; max-width:100%; }
+  .lib-bubble-time b { font:normal var(--fs-xs) var(--font-ui); color:var(--text2); }
   .lib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .lib-actions { margin-left:auto; position:relative; display:flex; gap:4px; }
   #lib-more { padding:7px; }
@@ -1145,6 +1153,7 @@
     color: var(--text3); letter-spacing: 0.1em;
   }
   .lib-toolbar-count {
+    max-width:100%; overflow-wrap:anywhere;
     font-family: var(--font-mono); font-size: var(--fs-s);
     color: var(--accent); background: var(--accent-dim);
     padding: 1px 8px; border-radius: var(--r-pill);
@@ -1200,6 +1209,7 @@
   }
   /* スコア表示は非表示に（並び替えロジック自体は維持、見た目からだけ消す） */
   .lib-cards .mn-score { display: none; }
+  .lib-switch-note { padding:20px 12px; text-align:center; color:var(--text2); line-height:1.7; }
   .lib-loading {
     display: flex; flex-direction: column; align-items: center;
     justify-content: center; flex: 1; min-height: 180px; gap: 14px;
@@ -1400,7 +1410,6 @@
   #ai-advanced input { accent-color:var(--accent); }
   #ai-mixed[hidden] { display:none!important; }
   #ai-base summary { font-size:var(--fs-l); padding:10px 12px; cursor:pointer; color:var(--text); font-weight:600; overflow-wrap:anywhere; }
-  #ai-panel:not([data-mode="mixed"]) #ai-base summary { display:none; }
   .settings-modal .st-tab { white-space:nowrap; }
   @media(max-width:520px){ .settings-modal .st-tabs { padding:0 6px; gap:0; } .settings-modal .st-tab { padding:8px 5px; } }
   .st-disclosure { color: var(--text2); font-size: var(--fs-m); line-height: 1.65; }
@@ -1448,17 +1457,18 @@
   .settings-modal :is(button,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #ai-advanced { margin-top:24px; padding:0; }
   #prompt-nav { scroll-margin-top:14px; }
-  #prompt-options { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px;
-    margin:14px 0; padding:4px; background:var(--bg2); border-radius:14px; }
-  #prompt-options button { cursor:pointer; background:none; border:0; border-radius:10px; font:inherit;
-    font-size:var(--fs-m); color:var(--text2); display:grid; justify-items:center; gap:5px; padding:9px 0; }
-  #prompt-options button:hover { background:var(--bg3); color:var(--text); }
-  #prompt-options button[aria-selected=true] { color:var(--accent2); background:var(--accent-dim); font-weight:600; }
-  #prompt-options button:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
-  #prompt-options svg { width:18px; height:18px; }
-  .feature-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
-  #feature-routes:has(+ [hidden]) { grid-column:1/-1; }
-  #feature-routes .st-row { border:0; display:grid; gap:6px; padding:0; grid-template-columns:minmax(0,1fr); }
+  #feature-routes { margin-top:12px; }
+  .route-line { display:grid; grid-template-columns:140px minmax(0,1fr) auto; gap:10px; align-items:center; padding:10px 14px; }
+  .route-line + .route-line { border-top:1px solid var(--border); }
+  .route-line label { display:flex; align-items:center; gap:8px; font:inherit; }
+  .route-line .ui-icon { color:var(--text2); }
+  .route-line select { min-width:0; background:var(--bg); color:var(--text); text-overflow:ellipsis; }
+  .route-line:has([aria-expanded=true]) { background:var(--accent-dim); }
+  .route-line .btn { gap:5px; min-height:36px; }
+  #preset-form { margin-top:10px; }
+  #preset-name { flex:1 1 120px; min-width:0; width:0; }
+  #prompt-controls, #ai-base { scroll-margin-top:12px; }
+  #ai-panel #ai-base > summary { display:list-item; }
   #feature-routes select, #feature-model input, #feature-model select { width:100%; }
   #feature-model { display:grid; gap:6px; grid-template-columns:minmax(0,1fr); }
   #feature-model .catalog-actions { align-items:center; flex-wrap:nowrap; }
@@ -1488,11 +1498,11 @@
   .btn.primary.save-action:hover { background:var(--accent2); }
   @media(max-width:700px) { .btn.primary.save-action { min-height:40px; } }
   @media(max-width:620px){
-    #prompt-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
-    #prompt-options button { display:flex; align-items:center; justify-content:center; min-height:40px; }
-    #prompt-options svg { width:15px; height:15px; }
+    .route-line { grid-template-columns:5.2em minmax(0,1fr) 38px; gap:6px; padding:8px; }
+    .route-line label svg,.route-line .btn span { display:none; }
+    .route-line .btn { padding:0; min-height:40px; justify-content:center; }
+    .route-line select { padding-inline:4px; }
     #prompt-controls .st-lib-fields { padding:12px; gap:12px; }
-    .feature-pair { grid-template-columns:minmax(0,1fr); gap:10px; }
     #prompt-controls #hint-text { min-height:168px; }
   }
   #prompt-controls textarea { min-height:80px; line-height:1.7; }
@@ -1512,7 +1522,6 @@
   #ai-advanced .st-head { margin-top:16px; font-size:var(--fs-l); }
   #ai-advanced #route-card > details { margin-top:14px; padding:12px 0; border-top:1px solid var(--border2); }
   #ai-advanced #route-card > details > summary { color:var(--text); font-size:var(--fs-l); }
-  #ai-base > summary { display:none; }
   #ai-base .st-disclosure:empty { display:none; }
   #ai-base .st-row.st-col { gap:6px; }
   #ai-panel #ai-modes { border:none; background:none; }
@@ -1638,7 +1647,22 @@
   #ai-route-indicator { margin-left: 8px; font-size: var(--fs-s); color: var(--text2); font-weight: 400; }
   #route-card > .st-disclosure:first-child { margin:6px 0; }
   #route-card .st-row { flex-wrap:wrap; padding: 9px 0; gap:6px; }
-  #preset-status { overflow-wrap:anywhere; }
+  #ai-modes { display:flex; flex-wrap:wrap; gap:4px 22px; align-items:center; }
+  .ai-off #ai-modes .ai-only, #route-extras[hidden] { display:none; }
+  #ai-mixed { margin:12px 0 0; background:var(--bg2); padding:10px 12px; border-radius:10px; }
+  .preset-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .preset-row #route-preset { min-width:0; max-width:100%; background:var(--bg); color:var(--text); }
+  #preset-save { margin-left:auto; }
+  #ai-panel .save-action:not(.primary) { color:var(--text2); background:var(--bg2); border-color:var(--border2); }
+  #mobile-permissions, #mobile-picker { margin-top:10px; padding:10px 12px; background:var(--bg2); border-radius:10px; }
+  #mobile-permissions summary { cursor:pointer; color:var(--text2); }
+  #mobile-grants label { overflow-wrap:anywhere; gap:10px; }
+  #mobile-grants input { flex-shrink:0; }
+  #mobile-choice { flex:1 1 150px; width:0; background:var(--bg); color:var(--text); }
+  #mobile-note { overflow-wrap:anywhere; }
+  #ai-panel #preset-remove { min-width:0; flex:1; }
+  #preset-status { overflow-wrap:anywhere; margin-top:6px; }
+  #preset-status:empty { display:none; }
   #route-preset, #feature-routes select { width:100%; flex: 1 1 200px; }
   #temp-fields input { width:70px; }
   #temp-fields label, #studio-results span { overflow-wrap:anywhere; }
@@ -2667,15 +2691,47 @@
         <fieldset id="ai-modes" class="st-card" aria-label="AI の使い方">
           <label><input type="checkbox" role="switch" id="ai-enable" onchange="chooseAiMode(this.checked ? aiSaved.ai_layout || 'single' : 'off')">
             <strong>AI機能を使用する</strong></label>
+          <label class="ai-only"><input type="checkbox" role="switch" id="ai-split" onchange="chooseAiMode(this.checked?'mixed':'single')"> 機能ごとに使い分ける</label>
         </fieldset>
         <div class="st-disclosure" id="mode-status" role="status"></div>
+        <div id="ai-mixed" class="ai-only" hidden>
+            <div class="preset-row">
+              <select aria-label="プリセット" id="route-preset" class="st-input" onchange="switchPreset(this.value)">
+                <option value="" disabled selected>プリセットを選択</option>
+                <option value="recommended">おすすめ · PLaMo 0.8B ＋ Qwen3.5 9B</option>
+                <option value="local">5機能ともLM Studio</option>
+              </select>
+              <button class="btn" id="preset-new" type="button" onclick="openPresetForm()">名前を付けて保存</button>
+              <button type="button" class="btn primary save-action" id="preset-save" onclick="saveAiRoutes(false,true)">使い分けを保存</button>
+            </div>
+            <div id="preset-form" hidden>
+              <div class="preset-row">
+                <input class="st-input" id="preset-name" maxlength="40" aria-label="プリセット名" placeholder="例　夜の読書用">
+                <button class="btn primary" id="preset-register" onclick="saveAiRoutes(false,true,true)">保存して適用</button>
+                <button class="btn" onclick="aiEl('preset-form').hidden=true">閉じる</button>
+              </div>
+              <div class="st-disclosure">名前を付けて残すのはモデルの割り当てと温度です。指示は共通です。</div>
+            </div>
+            <div class="st-disclosure" id="preset-status" role="status"></div>
+        </div>
+        <details id="mobile-permissions" class="ai-only" hidden>
+          <summary>スマホからの切り替えを許可<span id="grant-count"></span></summary>
+          <div class="st-disclosure">ログインした全端末が対象です。上書きや接続先の変更後は再許可が必要です。</div>
+          <div id="mobile-grants"></div>
+          <div class="st-disclosure" role="status" id="grant-status"></div>
+        </details>
+        <div class="ai-only" id="mobile-picker" hidden>
+          <div class="preset-row">
+            <select id="mobile-choice" class="st-input" aria-label="PCで許可されたプリセット"></select>
+            <button class="btn primary save-action" id="mobile-apply" onclick="applyMobilePreset()">切り替える</button>
+          </div>
+          <div class="st-disclosure" id="mobile-note" role="status"></div>
+        </div>
         <div id="prompt-nav" class="ai-only">
-          <div id="prompt-options" role="tablist" aria-label="AIの機能"></div>
-          <section id="prompt-controls" class="st-card" role="tabpanel" hidden>
+          <div class="st-card" id="feature-routes" role="group" aria-label="機能別のモデルと指示"></div>
+          <section id="prompt-controls" class="st-card" aria-labelledby="prompt-name" hidden>
             <input type="hidden" id="hint-role" value="summary">
             <div class="st-lib-fields">
-            <div class="feature-pair">
-              <div id="feature-routes"></div>
               <div id="feature-model">
                 <span class="st-label">モデル</span>
                 <div class="catalog-actions">
@@ -2686,7 +2742,6 @@
                 </div>
                 <div id="feature-note" class="st-disclosure" role="status"></div>
               </div>
-            </div>
             <div>
             <div class="prompt-heading"><strong id="prompt-name"></strong><span class="st-disclosure" id="hint-scope"></span></div>
             <label id="hint-editor" style="margin-top:8px">
@@ -2716,9 +2771,9 @@
           </div>
           </section>
         </div>
-        <div id="connection-panel" role="tabpanel" class="ai-only">
+        <div id="connection-panel" class="ai-only">
         <div class="st-head ai-only" id="ai-base-title">接続先</div>
-        <details class="st-card ai-only" id="ai-base" open>
+        <details class="st-card ai-only" id="ai-base" ontoggle="if(this.open)autoCatalog()" open>
           <summary id="ai-base-summary"></summary>
           <div class="st-row ai-only">
             <label for="ai-provider" class="st-label">接続設定</label>
@@ -2756,7 +2811,7 @@
           <label class="st-row" id="ai-default-row" hidden><input type="checkbox" id="ai-default"> 基本の接続先にする</label>
           <div class="st-row st-col st-note ai-only">
             <div class="st-disclosure" id="ai-notice"></div>
-            <div class="st-disclosure">司書を開くと当日分がない場合、最新60件までの見出し・配信元や司書の設定を使います。要約・翻訳には見出しや本文を使います。</div>
+            <div class="st-disclosure">司書は最新60件までの見出し・配信元と司書の設定を使います。LM StudioのQwenは会話にRSS概要も最大200字使います。要約・翻訳には見出しや本文を使います。</div>
           </div>
           <div class="st-row st-row-end ai-only" id="ai-actions">
             <button class="btn" id="ai-test" onclick="testAiConnection()">接続テスト</button>
@@ -2769,27 +2824,20 @@
         <details id="ai-advanced" class="ai-only st-card" ontoggle="openRoutes()">
           <summary>高度な設定<span id="ai-route-indicator"></span></summary>
           <div class="st-row"><button class="btn" id="ai-add" onclick="addConnection()"><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"/></svg> 接続先を追加</button>
-            <label><input type="checkbox" id="ai-split" onchange="chooseAiMode(this.checked?'mixed':'single')"> 機能ごとに使い分ける</label></div>
-        <div id="ai-mixed" class="ai-only">
-          <div class="st-head">まとめて設定</div>
+          </div>
+        <div id="route-extras" class="ai-only">
+          <div class="st-head">ローカルモデルの管理</div>
           <div class="st-card" id="route-card">
-            <div class="st-disclosure">モデルを個別に変更するには、上の機能タブを選んでください。ここではプリセットとローカルモデルを管理できます。</div>
             <div class="st-row">
               <button type="button" class="btn" id="scan-studio" onclick="scanStudio()">モデルを再検索</button>
               <span id="scan-note" class="st-disclosure" role="status"></span>
             </div>
             <div id="scan-work"></div>
-            <div class="st-row">
-              <label class="st-label" for="route-preset">プリセット</label>
-              <select id="route-preset" class="st-input" onchange="previewPreset(this.value)">
-                <option value="" disabled selected>5機能の組み合わせを選択</option>
-                <option value="mine" disabled>自分の組み合わせ</option>
-                <option value="local">5機能ともLM Studio</option>
-                <option value="mixed">要約だけ基本の接続先</option>
-                <option value="basic">5機能とも基本の接続先</option>
-              </select>
+            <div class="preset-row" id="preset-manage" hidden>
+              <select id="preset-remove" class="st-input" aria-label="削除するプリセット"></select>
+              <button class="btn" onclick="deletePreset()">プリセットを削除</button>
             </div>
-            <div class="st-disclosure" id="preset-status" role="status"></div>
+            <div id="delete-status" class="st-disclosure" role="status"></div>
             <div class="st-disclosure">「司書のセリフ」で名前に「RP」や「roleplay」が含まれるモデルを選ぶと、一人ずつ見出しにコメントします。雑談には司書ごとの定型セリフを使います。</div>
             <div class="st-disclosure">最初に使うときに読み込みます。大きなモデルや複数のモデルはメモリを多く使います。不要なモデルはLM Studioから解放できます。</div>
             <details id="temp-controls" hidden><summary>モデルごとの温度</summary>
@@ -2803,7 +2851,6 @@
               <div role="status" id="studio-results" aria-live="polite"></div>
               <div class="st-disclosure">「応答を確認」は短い例文でテストします。記事やクラウドは使いません。初回はモデルの読み込みに時間がかかります。</div>
             </section>
-            <label class="st-row"><input type="checkbox" id="remember-routes"> 保存時に「自分の組み合わせ」を登録・上書き（1件）</label>
             <div class="st-row st-row-end"><button type="button" class="btn primary save-action" id="ai-route-save" onclick="saveAiRoutes()">使い分けを保存</button></div>
             <div class="st-disclosure" role="status" id="ai-route-msg"></div>
           </div>
@@ -2967,11 +3014,34 @@ let viewMode = 'list'; // 'list' | 'grid'
 // ─── 既読管理（サーバー側 JSON）───
 let _readSet = new Set();
 function getReadSet() { return _readSet; }
-function markRead(url) {
-  if (_readSet.has(url)) return;
-  _readSet.add(url);
+async function markRead(url) {
+  if (_readSet.has(url) || !await saveRead([url])) return;
+  const cards=document.querySelectorAll('#articles-wrap .article-card');
+  cards.forEach((card,i)=>{
+    if(currentFilteredArticles[i]?.link!==url)return;
+    card.classList.add('read');
+    card.querySelector('.new-dot')?.remove();
+    const meta=card.querySelector('.article-meta');
+    if(meta&&!meta.querySelector('.read-badge')){
+      const badge=document.createElement('span');
+      badge.className='read-badge'; badge.textContent='既読';
+      meta.appendChild(badge);
+    }
+  });
+}
+
+async function saveRead(urls) {
+  try {
+    const res=await fetch('/api/read/mark_many',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})});
+    const data=await res.json();
+    if(!res.ok||!data.success)throw new Error(data.error||'既読を保存できませんでした。');
+  } catch {
+    setStatusText('既読を保存できませんでした。接続と保存先を確認し、もう一度お試しください。');
+    return false;
+  }
+  urls.forEach(url=>_readSet.add(url));
   updateUnreadBadges();
-  fetch('/api/read/mark', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url}) }).catch(()=>{});
+  return true;
 }
 
 // サイドバーの数は「総記事数」ではなく、まだ読むべき未読数を示す。
@@ -3093,7 +3163,7 @@ function doToggleBookmark(article) {
         setStatusText(adding ? 'すでにお気に入りに登録済みです' : 'すでに解除されています');
       } else if (adding) {
         const status = data.archive?.status;
-        setStatusText(status === 'failed' ? 'お気に入り保存済み（魚拓は再試行できます）' : 'お気に入りと魚拓を保存しました');
+        setStatusText(article.link.startsWith('urn:shiori:') ? 'お気に入りに保存しました（記事URLなし）' : status === 'failed' ? 'お気に入り保存済み（魚拓は再試行できます）' : 'お気に入りと魚拓を保存しました');
       }
       if (activeFeedMode === 'bookmarks') renderBookmarkList();
     })
@@ -3609,6 +3679,24 @@ let _librarianRunning = false;
 let _libRound = 0;
 let _librarianRecs = [];
 
+// 送信済みの処理はサーバーで完了するまで待つ。新しい接続先へは自動再送しない。
+function showLibrarianSwitch(waiting){
+  const note=document.createElement('div');
+  note.className='lib-switch-note';
+  note.setAttribute('role','status');
+  note.textContent=waiting?'前のAIが処理中です。終了すると新しい設定で操作できます。':
+    '切り替えが完了しました。「別のおすすめを見る」で新しいAIを使えます。';
+  aiEl('lib-cards').replaceChildren(note);
+}
+function invalidateAiWork(){
+  aiRevision++;
+  aiEl('main-work').querySelectorAll('.ai-work').forEach(box=>box.remove());
+  aiEl('translate-titles-btn').disabled=false;
+  if(!_librarianRunning)return;
+  resetLibSpeech();
+  showLibrarianSwitch(true);
+}
+
 function _libShowMainPanel(show) {
   aiEl('feed-repair-hint').hidden=true;
   // content-header は id がないので querySelector を使う
@@ -3705,8 +3793,12 @@ async function runLibrarian(redo=false) {
     const data = await res.json();
     if (generation !== aiRevision) return;
     if (data.success) {
+      if(data.voice_revision&&data.voice_revision!==libRevision){
+        await ensureLibrarians(true);
+        if(generation!==aiRevision)return;
+      }
       renderLibrarianResult(data);
-      if(!redo && links.length && _librarianRecs.every(r=>links.includes(r.link)))
+      if(!data.dialogue_error && !redo && links.length && _librarianRecs.every(r=>links.includes(r.link)))
         aiEl('lib-toolbar-count').textContent='ほかの候補がありません';
     } else {
       failed(data.error || '不明なエラーが発生しました');
@@ -3717,6 +3809,7 @@ async function runLibrarian(redo=false) {
   } finally {
     _librarianRunning = false;
     document.getElementById('lib-run-btn').disabled = false;
+    if(generation!==aiRevision && aiEnabled)showLibrarianSwitch(false);
   }
 }
 
@@ -3731,13 +3824,12 @@ function renderLibrarianResult(data) {
   applyLibrarianDialogue(libSavedRevision&&libRevision&&libSavedRevision!==libRevision?null:libSavedDialogue,recs);
   const total = data.total_articles || 0;
   const genAt = data.generated_at ? [data.date, data.generated_at].filter(Boolean).join(' ') : '';
-  const model = data.model || '';
   _librarianRecs = recs;
   const candidates = data.candidate_count ?? total;
   const scored = data.scored_count ?? candidates;
   const scope = candidates < total ? `全${total}件のうち最新${candidates}件` : `${candidates}件`;
   const partial = scored < candidates ? `（採点${scored}件）` : '';
-  document.getElementById('lib-toolbar-count').textContent = `${scope}${partial}から${recs.length}件`;
+  document.getElementById('lib-toolbar-count').textContent = data.dialogue_error || `${scope}${partial}から${recs.length}件`;
 
   // 最初のカードと発言を同時に出し、次の発言までの時間を確保する。
   if (libConversation?.program) {
@@ -3751,8 +3843,11 @@ function renderLibrarianResult(data) {
   } else {
     libSay('empty', {}, false);
   }
-  document.getElementById('lib-bubble-time').textContent =
-    genAt ? `最終更新: ${genAt}${model ? ' · ' + model : ''}` : '';
+  const footer=aiEl('lib-bubble-time');
+  footer.replaceChildren();
+  if(genAt)footer.append('最終更新 '+genAt);
+  const picks=data.pick_models?.length?data.pick_models:[data.model];
+  if(picks.some(Boolean))addLibCredit('記事選定',picks);
 
   if(data.dialogue_version===3 && data.dialogue_provider==='lmstudio' && Object.keys(_dailyLines).length){
     const counts=_librarians.map(lib=>{
@@ -3761,7 +3856,7 @@ function renderLibrarianResult(data) {
       const fixed=news.filter(x=>x?.template).length;
       return lib.name+' '+news.length+'本（AI '+(news.length-fixed)+'・定型 '+fixed+'）';
     });
-    if(counts.length)aiEl('lib-bubble-time').textContent+='　記事コメント '+counts.join(' / ');
+    if(counts.length)footer.append('記事コメント '+counts.join(' / '));
   }
   refreshLibVoiceNote();
   renderLibCards(recs);
@@ -3867,7 +3962,7 @@ async function translateLibrarianTitles() {
         if (titles.get(article.link)) article.translated_title = titles.get(article.link);
       });
       renderLibCards(_librarianRecs);
-    }
+    } else if(data.error) setStatusText('翻訳エラー　'+data.error);
   } catch (error) {
     if (generation !== aiRevision || round !== _libRound) return;
     setStatusText('⚠ 翻訳エラー: ' + error.message);
@@ -4856,14 +4951,7 @@ function openArticle(idx, event) {
   markRead(a.link);
   document.querySelectorAll('#articles-wrap .article-card.selected').forEach(c => c.classList.remove('selected'));
   const card = document.querySelectorAll('#articles-wrap .article-card')[idx];
-  if (card) {
-    card.classList.add('selected', 'read');
-    const meta = card.querySelector('.article-meta');
-    if (meta && !meta.querySelector('.read-badge')) {
-      const b = document.createElement('span'); b.className='read-badge'; b.textContent='既読';
-      meta.appendChild(b);
-    }
-  }
+  if (card) card.classList.add('selected');
   showArticlePane(a);
 }
 
@@ -4880,7 +4968,11 @@ function showArticlePane(a) {
     `<span class="article-source">${escHtml(a.feedName||a.source)}</span>
      ${a.date?`<span class="article-date">${escHtml(a.date)}</span>`:''}`;
   renderPaneText(a);
-  document.getElementById('pane-open-link').href = /^https?:\/\//i.test(a.link || '') ? a.link : '#';
+  const canOpen=/^https?:\/\//i.test(a.link || '');
+  const openLink=aiEl('pane-open-link');
+  if(canOpen)openLink.href=a.link; else openLink.removeAttribute('href');
+  openLink.style.display=canOpen?'':'none';
+  aiEl('pane-copy-btn').disabled=!canOpen;
   updatePaneBookmarkBtn(a.link);
   updatePaneArchiveBtn(a.link);
   document.getElementById('pane-scroll').scrollTop = 0;
@@ -4915,7 +5007,7 @@ function renderPaneText(a) {
   const loadBtn = document.getElementById('pane-load-btn');
   loadBtn.querySelector('span').textContent = !aiEnabled ? '全文を読む' : a.translated_content ? '再翻訳' : '全文・翻訳';
   loadBtn.title = aiEnabled ? '全文を読み込んで、AIで翻訳します' : '原文を読み込みます';
-  loadBtn.disabled = false;
+  loadBtn.disabled = sumBtn.disabled = a.link?.startsWith('urn:shiori:') || false;
   if (aiEnabled && a.translated_content) loadBtn.title = '保存済みの訳を表示中。もう一度AIに翻訳を依頼します';
 }
 
@@ -4936,6 +5028,12 @@ function updatePaneArchiveBtn(url) {
   const archive = archiveForLink(url);
   const pending = _archivePending.has(url) || _bookmarkPending.has(url);
   const hint = document.getElementById('archive-hint');
+  if(url?.startsWith('urn:shiori:')){
+    hint.hidden=true; btn.disabled=true;
+    btn.querySelector('span').textContent='魚拓';
+    btn.title='記事のURLがないため、魚拓を保存できません';
+    return;
+  }
   hint.textContent = pending ? 'お気に入りと魚拓を更新中…'
     : !isBookmarked(url) ? 'お気に入りに登録すると、魚拓も自動で保存します。'
     : archive?.status === 'failed' ? 'お気に入りは登録済みです。魚拓は「再保存」でやり直せます。'
@@ -5426,37 +5524,16 @@ function markReadBy(kind) {
     kind === 'old' ? `✓ 今日より前の${targets.length}件を既読にしました` : `✓ 全部（${targets.length}件）既読にしました`);
 }
 // 渡したURLをまとめて既読にして、バッジと一覧を描き直す
-function _markUrlsRead(urls, message) {
+async function _markUrlsRead(urls, message) {
   const newUrls = urls.filter(u => u && !_readSet.has(u));
-  if (!newUrls.length) return;
-  newUrls.forEach(url => _readSet.add(url));
-  updateUnreadBadges();
-  fetch('/api/read/mark_many', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({urls: newUrls})
-  }).catch(()=>{});
-  const key = activeFeedMode === 'feed' ? `feed-${activeCategory}-${activeFeedIdx}` : activeCategory;
-  const arts = activeFeedMode === 'bookmarks' ? getBookmarks() : allArticles[key];
-  if (arts && activeFeedMode !== 'librarian') renderArticles(arts);
+  const view = currentFilteredArticles;
+  if (!newUrls.length || !await saveRead(newUrls)) return;
+  if (activeFeedMode !== 'librarian' && view === currentFilteredArticles) renderArticles(view);
   setStatusText(message);
 }
 
 function markAllRead() {
-  if (!currentFilteredArticles.length) return;
-  const newUrls = currentFilteredArticles.filter(a => !_readSet.has(a.link)).map(a => a.link);
-  if (!newUrls.length) return;
-  newUrls.forEach(url => _readSet.add(url));
-  updateUnreadBadges();
-  fetch('/api/read/mark_many', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({urls: newUrls})
-  }).catch(()=>{});
-  const key = activeFeedMode === 'feed' ? `feed-${activeCategory}-${activeFeedIdx}` : activeCategory;
-  const arts = activeFeedMode === 'bookmarks' ? getBookmarks() : allArticles[key];
-  if (arts) renderArticles(arts);
-  setStatusText('✓ 全て既読にしました');
+  return _markUrlsRead(currentFilteredArticles.map(a=>a.link),'✓ 全て既読にしました');
 }
 
 async function reloadCurrent() {
@@ -6274,14 +6351,17 @@ function freeConnection(){
 function addConnection(){
   const p=freeConnection();
   if(!p)return;
+  selectPrompt('base');
   const select=aiEl('ai-provider');
   if(![...select.options].some(o=>o.value===p))select.add(new Option('新しい接続先',p));
   select.value=p;
   selectAiProvider();
   aiEl('ai-default').checked=false;
+  updateConnectionSave();
   aiEl('ai-url').focus();
 }
 function isLocalAi(p) { return p === 'ollama' || p === 'lmstudio'; }
+const externalAiNotice='処理時に記事の内容を接続先に送信します。配信元とAIサービスの利用条件をご確認ください。';
 const aiNames = {lmstudio:'LM Studio（このPC）', ollama:'Ollama（このPC）', openrouter:'OpenRouter（クラウド）'};
 if(extraUI)aiNames[extraUI.id]=extraUI.name+'（クラウド）';
 let aiSaved = {};
@@ -6384,6 +6464,7 @@ function workMeter(host,label,key=timingKey(label)) {
 async function trackedFetch(host,label,url,options={},withStages=false) {
   if(!host)return fetch(url,options);
   const meter=workMeter(host,label,timingKey(label,options));
+  if(withStages)meter.box.classList.add('ai-work');
   let closed=false,timer;
   const headers={...options.headers};
   async function poll(){
@@ -6440,6 +6521,8 @@ const features = {{ features|tojson }};
 const roles = Object.fromEntries(features.map(f=>[f.id,f.label]));
 const translateRoles = new Set(features.filter(f=>f.translate).map(f=>f.id));
 const legacyPreset = {{ legacy_preset|tojson }};
+const localPreset = {{ local_preset|tojson }};
+const summary9B = {{ summary_9b|tojson }};
 let choices = [], tempDraft = {}, hintDraft={}, scanId=0, studioScanned=false;
 let promptDirty=false;
 function hintContext(){
@@ -6452,11 +6535,14 @@ function hintContext(){
   const dedicated=lm && translateRoles.has(k) ?
     name.startsWith('plamo-3-translate')?'plamo':name.startsWith('hy-mt2-')?'hy':'':'';
   const rp=lm && /(?:^|[-_./])(?:rp|roleplay)(?:$|[-_.@/])/i.test(model);
-  return {k,key,route,provider,model,scope,dedicated,rp,qwen:lm&&model.startsWith('qwen')};
+  const recommended=k==='summary'&&lm&&model===localPreset.summary;
+  return {k,key,route,provider,model,scope,dedicated,rp,recommended,qwen:lm&&model.startsWith('qwen')};
 }
 function markPrompt(){
-  promptDirty=true;
-  aiEl('hint-msg').textContent='未保存の変更があります。保存すると編集した各機能に反映します。';
+  const same=(a,b)=>Object.keys({...a,...b}).every(k=>(a?.[k]||'').trim()===(b?.[k]||'').trim());
+  promptDirty=['local','standard'].some(scope=>!same(hintDraft[scope],aiSaved.ai_prompt_sets?.[scope]))||
+    aiEl('librarian-prompt').value.trim()!==(aiSaved.librarian_prompt||'').trim();
+  updateSaveButtons();
 }
 function editCommon(){markPrompt();previewHint();}
 function editHint(){
@@ -6467,13 +6553,13 @@ function editHint(){
   markPrompt();previewHint();
 }
 function previewHint(){
-  const {k,key,provider,model,scope,dedicated,rp,qwen,route}=hintContext();
+  const {k,key,provider,model,scope,dedicated,rp,qwen,route,recommended}=hintContext();
   const meta=aiSaved.prompt_info, custom=hintDraft[scope][key]?.trim();
-  const hint=custom||((k==='summary'&&scope==='local')?meta.local_summary:aiSaved.ai_hint_defaults[key]);
-  const short=k==='summary'&&qwen&&!custom;
+  const hint=custom||(recommended?summary9B:(k==='summary'&&scope==='local')?meta.local_summary:aiSaved.ai_hint_defaults[key]);
+  const short=k==='summary'&&qwen&&!recommended&&!custom;
   const tag=scope==='local'?'ローカル用（LM Studio・Ollama）':'標準（汎用API・クラウド）';
   aiEl('hint-scope').textContent=tag+
-    (dedicated?' ｜ 専用形式':custom?' ｜ カスタム':' ｜ 初期値')+
+    (dedicated?' ｜ 専用形式':custom?' ｜ カスタム':recommended?' ｜ 9B専用の初期値':' ｜ 初期値')+
     (route!==(aiSaved[key]||'')?' ※ モデルの変更は保存後に反映します。':'');
   let view=meta[k], rule='栞が翻訳先と言語モデルの回答形式を指定します。';
   if(dedicated){
@@ -6485,6 +6571,7 @@ function previewHint(){
   }else if(k==='summary'){
     rule='栞が加える指示 ｜ '+meta.facts;
   }else if(k==='librarian'){
+    if(provider==='lmstudio')view=meta.local_librarian;
     rule='栞が採点方法と回答形式を加えます。プレビューは見出し1件の例です。';
   }else if(k==='dialogue'){
     view=rp?meta.rp:qwen?meta.qwen:view;
@@ -6496,7 +6583,7 @@ function previewHint(){
 function showHint(reset=false){
   if(!aiEl('hint-role').value)return;
   syncPromptNav();
-  const {key,k,scope,dedicated,route,qwen}=hintContext();
+  const {key,k,scope,dedicated,route,qwen,recommended}=hintContext();
   const editable=aiSaved.ai_local_settings;
   aiEl('summary-options').hidden=k!=='summary';
   showFeatureModel();
@@ -6506,8 +6593,8 @@ function showHint(reset=false){
     markPrompt();
   }
   aiEl('hint-text').value=hintDraft[scope][key]??(k==='summary'&&scope==='local'?
-    (qwen?'':aiSaved.prompt_info.local_summary):aiSaved.ai_hint_defaults[key]);
-  aiEl('hint-text').placeholder=k==='summary'&&qwen?'空欄でQwen専用の要点整理を使用。詳しい内容はプレビューで確認できます。':'空欄で初期値を使います';
+    (recommended?summary9B:qwen?'':aiSaved.prompt_info.local_summary):aiSaved.ai_hint_defaults[key]);
+  aiEl('hint-text').placeholder=k==='summary'&&qwen&&!recommended?'空欄でQwen専用の要点整理を使用。詳しい内容はプレビューで確認できます。':'空欄で初期値を使います';
   aiEl('hint-editor').hidden=aiEl('hint-reset').hidden=!!dedicated;
   aiEl('hint-text').disabled=aiEl('hint-reset').disabled=!editable||!!dedicated;
   aiEl('voice-extra').hidden=k!=='dialogue';
@@ -6526,10 +6613,13 @@ async function savePrompts(){
   btn.disabled=true;
   try{
     await postAi('/api/settings',payload);
+    const latest=await (await fetch('/api/settings',{cache:'no-store'})).json();
+    syncLibrarianVoice(latest);
     aiSaved.ai_prompt_sets=payload.ai_prompt_sets;
     aiSaved.librarian_prompt=payload.librarian_prompt;
     if(JSON.stringify(promptPayload())===JSON.stringify(payload)){
       promptDirty=false;
+      updateSaveButtons();
       showHint();
       msg.textContent='保存しました。保存済みの要約を更新するときは記事の「再生成」を押してください。';
     }
@@ -6556,14 +6646,15 @@ function roleRoute(k){
 }
 const roleValues = ()=>Object.fromEntries(Object.keys(roles).map(k=>[k+'_model',roleRoute(k)]));
 function routesChanged(){
-  return !!aiEl('ai-summary') && Object.entries(roleValues()).some(([k,v])=>v!==(aiSaved[k]||''));
+  return !!aiEl('ai-summary') && Object.entries(roleValues()).some(([k,v])=>
+    v!==(aiSaved[k]||'')||(localRoute(v)&&(tempDraft[v]??.2)!==(aiSaved.local_temperatures?.[v]??.2)));
 }
 function editFeatureModel(){
   const k=aiEl('hint-role').value, field=aiEl('feature-id');
   aiEl('ai-'+k).dataset.model=field.value.trim();
   resetPreset();
+  updateRouteLabel(k);
   aiEl('feature-list').value=field.value.trim();
-  aiEl('hint-msg').textContent='未保存の変更があります。保存すると編集した各機能に反映します。';
   previewHint();
 }
 function chooseFeatureModel(value){
@@ -6584,7 +6675,7 @@ function switchModelInput(manual,focus=false){
 }
 function showFeatureModel(){
   const {k,provider,route}=hintContext();
-  for(const row of aiEl('feature-routes').children)row.hidden=row.dataset.role!==k;
+
   const panel=aiEl('feature-model');
   panel.hidden=localRoute(route)||provider==='lmstudio'||!baseModel(provider);
   if(panel.hidden||aiEl('prompt-controls').hidden)return;
@@ -6643,26 +6734,36 @@ function drawTemperatures() {
     return row;
   }));
 }
-function resetPreset(){
-  aiEl('route-preset').value='';
-  aiEl('preset-status').textContent='';
+function updateSaveButtons(){
+  const changed=routesChanged(), dirty=changed||promptDirty;
+  for(const id of ['preset-save','ai-route-save','hint-save']){
+    aiEl(id).classList.toggle('primary',dirty);
+  }
+  const text=dirty?'未保存の変更があります。':'';
+  aiEl('hint-msg').textContent=text;
+  aiEl('preset-status').textContent=text;
+  aiEl('ai-route-msg').textContent='';
 }
-function previewPreset(kind) {
+function resetPreset(){
+  const sel=aiEl('route-preset');
+  sel.value=routesChanged()?'':sel.dataset.saved||'';
+  updateSaveButtons();
+}
+function presetPlan(kind) {
   const note=aiEl('preset-status');
   const preset=aiEl('route-preset');
-  if(!kind || !aiSaved.ai_local_settings){preset.value='';return;}
-  const base=aiNames[aiSaved.ai_provider];
-  const mine=kind==='mine'?aiSaved.route_preset:null;
-  if(kind==='mine'&&(!mine||mine.provider!==aiSaved.ai_provider||mine.revision!==(aiSaved.ai_revision||''))){
-    note.textContent='接続先が変更されています。各タブを確認して登録し直してください。';
+  const mine=kind.startsWith('saved:')?aiSaved.route_presets?.[kind.slice(6)]:null;
+  if((!mine&&!['recommended','local'].includes(kind))||!aiSaved.ai_local_settings){preset.value='';return;}
+  if(mine&&(mine.provider!==aiSaved.ai_provider||mine.revision!==(aiSaved.ai_revision||''))){
+    note.textContent='接続先が変更されています。各機能を確認して登録し直してください。';
     preset.value='';
     return;
   }
   const routes={};
   for(const k of Object.keys(roles)){
     const key=k+'_model';
-    if(mine)routes[key]=mine.routes[key];
-    else if(kind==='basic'||(k==='summary'&&kind==='mixed'))routes[key]='';
+    if(kind==='recommended')routes[key]=localPreset[k];
+    else if(mine)routes[key]=mine.routes[key];
     else {
       const selected=roleRoute(k);
       routes[key]=localRoute(selected)&&choices.some(m=>m.key===selected)?selected:legacyPreset[k];
@@ -6675,18 +6776,82 @@ function previewPreset(kind) {
     preset.value='';
     return;
   }
-  for(const key of keys)tempDraft[key]=mine?.temperatures[key]??tempDraft[key]??(key===legacyPreset.dialogue ? .5 : .2);
-  drawRoutes(routes);
-  showHint();
-  note.textContent=(mine?'自分の組み合わせを読み込みました。':kind==='local'?'5機能ともこのPCの LM Studio を使います。':
-    (kind==='mixed'?'要約だけ':'5機能とも')+base+' を使います。')+
-    ' 「使い分けを保存」で反映します。';
-  aiEl('ai-route-msg').textContent='未保存です。設定を確認して保存してください。';
+  const temperatures=Object.fromEntries(keys.map(key=>[key,mine?.temperatures[key]??
+    aiSaved.local_temperatures?.[key]??(key===legacyPreset.dialogue ? .5 : .2)]));
+  return {routes,temperatures};
+}
+async function switchPreset(kind){
+  const preset=aiEl('route-preset'),note=aiEl('preset-status');
+  if(preset.disabled)return;
+  const label=preset.selectedOptions[0]?.text||kind;
+  const plan=presetPlan(kind);
+  preset.value=routesChanged()?'':preset.dataset.saved||'';
+  if(!plan)return;
+  const {routes,temperatures}=plan;
+  let external=false;
+  const details=Object.entries(roles).map(([k,name])=>{
+    const value=routes[k+'_model'];
+    if(localRoute(value))return name+'　'+value;
+    const p=value?slotOf(value):aiSaved.ai_provider;
+    if(!isLocalAi(p))external=true;
+    return name+'　'+aiNames[p].split(' / ')[0]+' / '+(modelOf(value)||baseModel(p)||'未設定');
+  });
+  const large=choices.filter(m=>m.gb>5&&Object.values(routes).includes(m.key)&&!Object.values(aiSaved.saved_routes||{}).includes(m.key));
+  if(!confirm('「'+label+'」に切り替えますか？\n'+details.join('\n')+
+     (routesChanged()?'\n未保存のモデルと温度は置き換わります。':'')+
+     (external?'\n'+externalAiNotice+'料金が発生する場合があります。':'')+
+     (large.length?'\n大きなモデルは使用時にPCのメモリを多く使います。':'')))return;
+  preset.disabled=true;
+  const panel=aiEl('ai-panel');
+  panel.inert=true;
+  note.textContent='切り替え中…';
+  let saved=false;
+  try{
+    await postAi('/api/settings',{...routes,local_temperatures:temperatures,ai_layout:'mixed',
+      route_revision:aiSaved.ai_revision||'',presets_revision:aiSaved.presets_revision||''});
+    saved=true;
+    const data=await (await fetch('/api/settings',{cache:'no-store'})).json();
+    applyAiRoutes(data,true);
+    if(Object.entries(routes).some(([key,value])=>data[key]!==value)||
+       Object.entries(temperatures).some(([key,value])=>data.local_temperatures?.[key]!==value)){
+      note.textContent='別の画面で設定が変更されました。一覧をご確認ください。';
+      return;
+    }
+    preset.dataset.saved=preset.value=kind;
+    note.textContent='切り替えました。'+(promptDirty?'指示の変更は未保存です。':'');
+  }catch(e){
+    note.textContent=saved?'保存後の確認ができませんでした。設定を開き直してください。':e.message;
+  }finally{
+    panel.inert=false;
+    preset.disabled=!aiSaved.ai_local_settings;
+  }
+}
+function updateRouteLabel(k){
+  const sel=aiEl('ai-'+k);
+  const option=sel.selectedOptions[0];
+  if(!localRoute(sel.value)){
+    const p=sel.value?slotOf(sel.value):aiSaved.ai_provider;
+    const model=sel.dataset.model||baseModel(p);
+    const source=aiNames[p]?.split(' / ')[0]||p;
+    option.text=(model||'未設定')+' · '+(sel.value?'':'基本 / ')+source;
+  }
+  sel.title=option.text;
 }
 function drawRoutes(saved) {
   aiEl('feature-routes').replaceChildren(...Object.entries(roles).map(([k,name])=>{
     const row=document.createElement('div'), label=document.createElement('label'), sel=document.createElement('select');
-    row.className='st-row'; row.dataset.role=k; label.className='st-label'; label.textContent='接続先・ローカルモデル';
+    row.className='route-line'; row.dataset.role=k;
+    label.innerHTML=uiIcon(k==='librarian'?'library':k);
+    label.append(features.find(f=>f.id===k).tab);
+    const edit=document.createElement('button');
+    edit.type='button';edit.className='btn';edit.dataset.role=k;
+    edit.setAttribute('aria-controls','prompt-controls');
+    edit.title=name+'のモデルと指示';edit.setAttribute('aria-label',edit.title);
+    edit.innerHTML=uiIcon('edit')+'<span>設定</span>';
+    edit.onclick=()=>{
+      if(edit.getAttribute('aria-expanded')==='true'){aiEl('prompt-controls').hidden=true;syncPromptNav();}
+      else selectPrompt(k);
+    };
     sel.id='ai-'+k; sel.className='st-input'; label.htmlFor=sel.id;
     sel.disabled=!aiSaved.ai_local_settings;
     sel.add(new Option(baseModel(aiSaved.ai_provider)?'基本 · '+aiNames[aiSaved.ai_provider].split(' / ')[0]:'基本の接続先（未設定）',''));
@@ -6706,15 +6871,21 @@ function drawRoutes(saved) {
     sel.value=chosen;
     sel.onchange=()=>{
       sel.dataset.model='';
-      resetPreset();drawTemperatures();showHint();
-      aiEl('hint-msg').textContent='未保存の変更があります。保存すると編集した各機能に反映します。';
+      for(const option of sel.options)if(option.dataset.original)option.text=option.dataset.original;
+      updateRouteLabel(k);
+      aiEl('hint-role').value=k;
+      resetPreset();drawTemperatures();
+      if(aiSaved.ai_layout==='single'||(!localRoute(sel.value)&&baseModel(sel.value?slotOf(sel.value):aiSaved.ai_provider)))selectPrompt(k);
+      else showHint();
     };
-    row.append(label,sel);return row;
+    for(const option of sel.options)option.dataset.original=option.text;
+    row.append(label,sel,edit);return row;
   }));
+  for(const k of Object.keys(roles))updateRouteLabel(k);
   drawTemperatures();
 }
 async function scanStudio() {
-  if(!aiEnabled || !aiSaved.ai_local_settings || (aiSaved.ai_layout!=='mixed'&&aiEl('prompt-controls').hidden))return;
+  if(!aiEnabled || !aiSaved.ai_local_settings)return;
   studioScanned=true;
   const id=++scanId, note=aiEl('scan-note');
   note.textContent='';
@@ -6781,32 +6952,130 @@ async function checkStudio(probe=false) {
     rows.forEach(row=>{row.textContent='状態を取得できませんでした'; row.className='bad';});
   } finally { meter.stop(id===studioCheckId && rows.every(row=>row.className==='ok')); if (id === studioCheckId) btn.disabled = false; }
 }
-async function saveAiRoutes(fromTab=false) {
-  const msg = aiEl(fromTab?'hint-msg':'ai-route-msg');
+function openPresetForm(){
+  aiEl('preset-form').hidden=false;
+  const input=aiEl('preset-name');
+  const selected=aiEl('route-preset').value;
+  input.value=selected.startsWith('saved:')?selected.slice(6):'';
+  input.focus();input.select();
+}
+function presetOptions(){
+  const sel=aiEl('route-preset'),remove=aiEl('preset-remove');
+  sel.length=3;remove.replaceChildren();
+  for(const name of Object.keys(aiSaved.route_presets||{})){
+    sel.add(new Option('自分用 · '+name,'saved:'+name));
+    remove.add(new Option(name,name));
+  }
+  aiEl('preset-manage').hidden=!remove.length||!aiSaved.ai_local_settings;
+  renderMobilePresets();
+}
+function renderMobilePresets(){
+  const pc=aiSaved.ai_local_settings, rows=Object.entries(aiSaved.route_presets||{});
+  const grants=aiEl('mobile-grants');
+  aiEl('mobile-permissions').hidden=!pc||!rows.length;
+  aiEl('grant-count').textContent='（'+rows.filter(([,p])=>p.mobile_id).length+'件）';
+  aiEl('grant-status').textContent='';
+  grants.replaceChildren();
+  if(pc)for(const [name,p] of rows){
+    const label=document.createElement('label'), box=document.createElement('input');
+    const stale=p.provider!==aiSaved.ai_provider||p.revision!==(aiSaved.ai_revision||'');
+    label.className='st-row';
+    box.type='checkbox';box.checked=!!p.mobile_id&&!stale;box.disabled=stale;
+    const external=Object.values(p.routes).some(v=>!isLocalAi(localRoute(v)?'lmstudio':v?slotOf(v):aiSaved.ai_provider));
+    label.append(box,document.createTextNode(name+(stale?'（要再登録）':external?' · 外部接続あり':'')));
+    grants.append(label);
+    box.onchange=async()=>{
+      const allow=box.checked;
+      if(allow&&external&&!confirm('「'+name+'」は外部接続を含みます。'+externalAiNotice+'料金が発生する場合があります。スマホからの切り替えを許可しますか？')){
+        box.checked=false;return;
+      }
+      box.disabled=true;
+      try{
+        await postAi('/api/settings',{share_preset:name,allow,presets_revision:aiSaved.presets_revision||''});
+        await reloadPresetOptions();
+        aiEl('grant-status').textContent=allow?'許可しました。':'許可を解除しました。';
+      }catch(e){box.checked=!allow;box.disabled=false;aiEl('grant-status').textContent=e.message;}
+    };
+  }
+  const list=aiSaved.mobile_presets||[], sel=aiEl('mobile-choice');
+  aiEl('mobile-picker').hidden=pc;
+  sel.replaceChildren(new Option(list.length?'プリセットを選択':'許可されたプリセットなし',''));
+  for(const item of list)sel.add(new Option(item.name,item.id));
+  sel.value=list.find(x=>x.active)?.id||'';
+  sel.disabled=!list.length;
+  sel.onchange=()=>{
+    const chosen=list.find(x=>x.id===sel.value);
+    aiEl('mobile-apply').disabled=!chosen||chosen.active;
+    aiEl('mobile-note').textContent=!list.length?'PCのAI設定で切り替えを許可できます。':
+      chosen?.active?'使用中':chosen?.external.length?'外部接続あり · PCにも反映されます。':'PCにも反映されます。';
+  };
+  sel.onchange();
+}
+async function reloadPresetOptions(){
+  const data=await (await fetch('/api/settings',{cache:'no-store'})).json();
+  aiSaved.route_presets=data.route_presets;aiSaved.presets_revision=data.presets_revision;
+  const current=aiEl('route-preset').value;
+  presetOptions();
+  aiEl('route-preset').value=current;
+  const sel=aiEl('route-preset');
+  if(![...sel.options].some(o=>o.value===sel.dataset.saved))sel.dataset.saved='';
+}
+async function applyMobilePreset(){
+  const item=aiSaved.mobile_presets?.find(x=>x.id===aiEl('mobile-choice').value);
+  if(!item||item.active||aiSaved.ai_local_settings)return;
+  const external=item.external.map(key=>roles[key.slice(0,-6)]).join('、');
+  if(!confirm('PCを含む全端末で「'+item.name+'」に切り替えますか？'+
+     (aiSaved.ai_layout==='single'?'\n機能ごとの使い分けがオンになります。':'')+
+     (external?'\n外部接続を使う機能　'+external+'\n'+externalAiNotice+'料金が発生する場合があります。':'')))return;
+  const btn=aiEl('mobile-apply'),sel=aiEl('mobile-choice');
+  btn.disabled=sel.disabled=true;
+  try{
+    await postAi('/api/settings',{switch_preset:item.id});
+    const data=await (await fetch('/api/settings',{cache:'no-store'})).json();
+    loadAiPanel(data);
+    aiEl('mobile-note').textContent=data.mobile_presets?.some(x=>x.id===item.id&&x.active)?
+      '切り替えました。':'設定が更新されました。一覧を確認してください。';
+  }catch(e){btn.disabled=sel.disabled=false;aiEl('mobile-note').textContent=e.message;}
+}
+async function deletePreset(){
+  const name=aiEl('preset-remove').value, msg=aiEl('delete-status');
+  if(!name||!confirm('「'+name+'」を削除しますか？ 使用中の設定は変わりません。'))return;
+  try{
+    await postAi('/api/settings',{delete_preset:name,presets_revision:aiSaved.presets_revision||''});
+    await reloadPresetOptions();msg.textContent='削除しました。';
+  }catch(e){msg.textContent=e.message;}
+}
+async function saveAiRoutes(fromTab=false,fromPreset=false,named=false) {
+  const msg = aiEl(fromPreset?'preset-status':fromTab?'hint-msg':'ai-route-msg');
   const btn = aiEl(fromTab?'hint-save':'ai-route-save');
-  btn.disabled = true;
+  if(aiEl('preset-save').disabled)return;
+  btn.disabled = aiEl('preset-save').disabled = true;
   msg.textContent = '';
   try {
+    const name=named?aiEl('preset-name').value.trim():'';
+    if(named&&!name)throw Error('プリセット名を入力してください。');
+    if(named&&Object.hasOwn(aiSaved.route_presets||{},name)&&!confirm('「'+name+'」を上書きしますか？'))return;
     const routes=roleValues();
     if(aiSaved.ai_layout==='single' && Object.values(aiSaved.saved_routes||{}).some(Boolean) &&
        !confirm('以前の使い分け設定を今回の5機能の選択で置き換えます。保存しますか？'))return;
     const assigned=Object.entries(routes).filter(([k,v])=>v.startsWith('@') && aiSaved[k]!==v && !isLocalAi(slotOf(v)));
-    if(assigned.length&&!confirm(assigned.map(([k,v])=>roles[k.slice(0,-6)]+' → '+aiNames[slotOf(v)]+(modelOf(v)?' / '+modelOf(v):'')).join('\n')+'\n記事情報が送信され、料金が発生する場合があります。保存しますか？'))return;
+    if(assigned.length&&!confirm(assigned.map(([k,v])=>roles[k.slice(0,-6)]+' → '+aiNames[slotOf(v)]+(modelOf(v)?' / '+modelOf(v):'')).join('\n')+'\n'+externalAiNotice+'料金が発生する場合があります。保存しますか？'))return;
     const toCloud=Object.keys(roles).filter(k=>aiSaved[k+'_model']&&!routes[k+'_model']);
-    if(toCloud.length&&!isLocalAi(aiSaved.ai_provider)&&!confirm(toCloud.map(k=>roles[k]).join('、')+' を '+aiNames[aiSaved.ai_provider]+' に切り替えます。次回の処理から記事の情報が外部に送られ、料金がかかる場合があります。保存しますか？'))return;
+    if(toCloud.length&&!isLocalAi(aiSaved.ai_provider)&&!confirm(toCloud.map(k=>roles[k]).join('、')+' を '+aiNames[aiSaved.ai_provider]+' に切り替えます。'+externalAiNotice+'料金がかかる場合があります。保存しますか？'))return;
     const large=choices.filter(m=>m.gb>5 && Object.values(routes).includes(m.key) && !Object.keys(roles).some(k=>aiSaved[k+'_model']===m.key));
     if(large.length&&!confirm(large.map(m=>m.name+'（'+m.gb+' GB）').join('、')+' を使用時に読み込みます。PCのメモリに余裕があるか確認してください。保存しますか？'))return;
     const local_temperatures=Object.fromEntries(Object.values(routes).filter(localRoute).map(key=>[key,tempDraft[key] ?? .2]));
     if(Object.values(local_temperatures).some(x=>!Number.isFinite(x)||x<0||x>1))throw Error('温度は0〜1で指定してください。');
-    await postAi('/api/settings', {...routes,...(aiEl('remember-routes').checked?{remember_routes:true}:{}),route_revision:aiSaved.ai_revision||'',ai_layout:'mixed',local_temperatures,...promptPayload(),save_ai_summary:aiEl('cache-summary').checked});
+    await postAi('/api/settings', {...routes,...(named?{remember_routes:name,presets_revision:aiSaved.presets_revision||''}:{}),route_revision:aiSaved.ai_revision||'',ai_layout:'mixed',local_temperatures,...promptPayload(),save_ai_summary:aiEl('cache-summary').checked});
     const data = await (await fetch('/api/settings',{cache:'no-store'})).json();
     if(data.ai_provider !== aiSaved.ai_provider) loadAiPanel(data);
     else applyAiRoutes(data);
+    if(named)aiEl('route-preset').dataset.saved=aiEl('route-preset').value='saved:'+name;
     msg.textContent = '保存しました。次の翻訳・おすすめ更新から反映されます。';
   } catch(e) { msg.textContent = e.message; }
-  finally { btn.disabled = !aiSaved.ai_local_settings; }
+  finally { btn.disabled = aiEl('preset-save').disabled = !aiSaved.ai_local_settings; }
 }
-function applyAiRoutes(data) {
+function applyAiRoutes(data,keepPrompt=false) {
   for(const p of data.ai_providers||[])if(customAi(p)){
     const url=data[p+'_url'];
     aiNames[p]=data[p+'_model'] ? '接続 '+p.slice(-1)+' · '+(url?url.split('/')[2]+' / ':'')+data[p+'_model'] : '汎用API（OpenAI互換）';
@@ -6814,36 +7083,51 @@ function applyAiRoutes(data) {
   if (aiSaved.ai_provider && (aiSaved.ai_revision!==data.ai_revision || aiSaved.ai_layout !== data.ai_layout || aiSaved.ai_provider !== data.ai_provider ||
       Object.keys(roles).some(k=>aiSaved[k+'_model']!==data[k+'_model']) ||
       aiSaved.lmstudio_model !== data.lmstudio_model)) {
-    aiRevision++;
+    invalidateAiWork();
     if (currentArticle) { paneRevision++; document.getElementById("pane-work").replaceChildren(); renderPaneText(currentArticle); }
-    aiEl('translate-titles-btn').disabled = false;
   }
   if(aiSaved.ai_revision!==data.ai_revision)catalogs.clear();
   aiSaved = data;
+  syncLibrarianVoice(data);
   renderAiMode();
-  resetPreset();
   const preset=aiEl('route-preset');
+  preset.value='';
   preset.disabled=!data.ai_local_settings;
-  preset.querySelector('[value=mine]').disabled=!data.route_preset;
-  aiEl('remember-routes').checked=false;
-  aiEl('remember-routes').disabled=!data.ai_local_settings;
-  preset.querySelector('[value=mixed]').textContent='要約だけ '+aiNames[data.ai_provider];
-  preset.querySelector('[value=basic]').textContent='5機能とも '+aiNames[data.ai_provider];
+  presetOptions();
+  aiEl('preset-form').hidden=true;
+  aiEl('preset-new').disabled=!data.ai_local_settings;
+  aiEl('delete-status').textContent='';
   const active=Object.keys(roles).filter(k=>data[k+'_model']);
   aiEl('ai-route-indicator').textContent = active.length ? '使い分け中' : '';
   tempDraft={...data.local_temperatures};
   drawRoutes(data);
+  if(data.ai_layout==='mixed' && Object.keys(roles).every(k=>data[k+'_model']===localPreset[k])){
+    preset.value='recommended';
+  }
+  if(data.ai_layout==='mixed'){
+    for(const [name,item] of Object.entries(data.route_presets||{})){
+      if(item.provider===data.ai_provider&&item.revision===(data.ai_revision||'')&&
+         Object.keys(roles).every(k=>item.routes[k+'_model']===data[k+'_model'])&&
+         Object.entries(item.temperatures).every(([k,v])=>data.local_temperatures?.[k]===v)){
+        preset.value='saved:'+name;break;
+      }
+    }
+  }
   aiEl('cache-summary').checked=data.save_ai_summary!==false;
   aiEl('cache-summary').disabled=!data.ai_local_settings;
-  hintDraft={standard:{...data.ai_prompt_sets?.standard},local:{...data.ai_prompt_sets?.local}};
-  aiEl('librarian-prompt').value=data.librarian_prompt||'';
-  promptDirty=false;
-  aiEl('hint-msg').textContent='';
-  if(!aiEl('prompt-options').children.length)buildFeatureTabs();
+  preset.dataset.saved=preset.value;
+  if(!keepPrompt||!promptDirty){
+    hintDraft={standard:{...data.ai_prompt_sets?.standard},local:{...data.ai_prompt_sets?.local}};
+    aiEl('librarian-prompt').value=data.librarian_prompt||'';
+    promptDirty=false;
+    aiEl('hint-msg').textContent='';
+  }
+
   showHint();
+  updateSaveButtons();
   checkStudio();
   aiEl('ai-route-msg').textContent = '';
-  for (const id of ['scan-studio','ai-route-save']) aiEl(id).disabled = !data.ai_local_settings;
+  for (const id of ['scan-studio','ai-route-save','preset-save']) aiEl(id).disabled = !data.ai_local_settings;
 }
 function loadAiPanel(data) {
   applyAiRoutes(data);
@@ -6853,6 +7137,12 @@ function loadAiPanel(data) {
   sel.value = fresh ? 'custom1' : data.ai_provider || 'ollama';
   aiEl('ai-scrape').checked = data.ai_scrape_enabled === true;
   selectAiProvider();
+}
+function updateConnectionSave(){
+  const p=aiEl('ai-provider').value;
+  const changed=catalogDraft(p)||aiEl('connection-models').value.trim()!==modelText(p)||
+    (p!==aiSaved.ai_provider&&(!customAi(p)||aiEl('ai-default').checked&&!!aiSaved[p+'_model']));
+  aiEl('ai-save').classList.toggle('primary',!!aiSaved.ai_local_settings&&changed);
 }
 function selectAiProvider() {
   for(const [id,entry] of catalogs)if(entry.draft)catalogs.delete(id);
@@ -6865,6 +7155,7 @@ function selectAiProvider() {
   aiEl('ai-url').oninput=()=>{
     invalidateCatalog();
     input.value='';
+    updateConnectionSave();
     input.placeholder=keySet && aiEl('ai-url').value.trim()===aiSaved[p+'_url']?'設定済み（空欄で維持）':'必要な場合のみ入力';
   };
   aiEl('ai-default-row').hidden=!custom||!editable||!changed;
@@ -6877,21 +7168,24 @@ function selectAiProvider() {
   aiEl('ai-key-label').textContent = custom ? 'APIキー（任意）' : orderedModels(p) ? extraUI.name+' キー' : 'OpenRouter キー';
   aiEl('ai-remove').disabled = !keySet;
   aiEl('ai-detect').hidden = !editable;
-  input.oninput=invalidateCatalog;
+  input.oninput=()=>{invalidateCatalog();updateConnectionSave();};
   const model = aiEl('connection-models');
-  model.value = modelText(p);
+  model.oninput=aiEl('ai-default').onchange=updateConnectionSave;
+  model.value = modelText(p) || (p==='lmstudio'?localPreset.summary:'');
   model.placeholder = local ? 'このPCのモデル名' : orderedModels(p) ? '1行に1モデル、上から順に試します' : 'モデルIDを入力、または下の一覧から選択';
   model.rows = orderedModels(p) ? 3 : 1;
   for(const id of ['ai-provider','connection-models','ai-save']) aiEl(id).disabled = !editable;
   aiEl('ai-scrape').disabled = !editable || changed || !aiEnabled;
   aiEl('ai-test').disabled = !editable || (custom ? !aiSaved[p+'_model'] : changed);
-  aiEl('ai-notice').textContent = custom ? 'OpenAI互換のベースURLを入力します。指定先の規約と料金を確認してください。テスト時も料金が発生する場合があります。' : p === 'lmstudio'
-    ? 'このPCでLM Studioのサーバー（ポート1234）を起動し、GGUF形式の言語モデルを読み込んでください。読み込み済みのモデルだけが候補に出ます。'
+  aiEl('ai-notice').textContent = custom ? 'OpenAI互換のベースURLを入力します。テスト時も料金が発生する場合があります。' : p === 'lmstudio'
+    ? 'LM Studioのサーバー（ポート1234）を起動してください。Qwen3.5 9Bは導入済みなら初回使用時に読み込みます。'
     : local
     ? '栞はこのPCのOllamaだけに接続します。ローカルモデルを用意し、Ollamaのクラウド機能もオフにしてください。'
     : (orderedModels(p) ? extraUI.notice : 'OpenRouter とモデルの提供元に送信します。18歳以上が対象です。') +
       ' テストを含め料金が発生する場合があります。個人情報や非公開の内容は送らないでください。';
+  if(!local) aiEl('ai-notice').textContent+=' '+externalAiNotice;
   aiMessage(!editable ? '接続先はPCの栞で設定します。' : changed && aiSaved[aiSaved.ai_provider+'_model'] ? '未保存です。現在の接続先は '+aiNames[aiSaved.ai_provider]+' です。' : '');
+  updateConnectionSave();
   resetCatalog();
   requestAnimationFrame(autoCatalog);
 }
@@ -7013,7 +7307,7 @@ async function saveAiProvider(remove=false) {
     if(!url||!model)return aiMessage('接続先URLとモデル名を入力してください。',true);
     const changed=url!==aiSaved[p+'_url'];
     if(remove && (changed||model!==aiSaved[p+'_model']))return aiMessage('キーを削除する前に接続先の編集を終えてください。',true);
-    if(!remove && !confirm(url+' に接続します。記事情報の送信や課金が発生する場合があります。'+(changed&&aiSaved[p+'_api_key_set']?'以前のキーは引き継ぎません。':'')+'保存しますか？'))return;
+    if(!remove && !confirm(url+' に接続します。'+externalAiNotice+'料金が発生する場合があります。'+(changed&&aiSaved[p+'_api_key_set']?'以前のキーは引き継ぎません。':'')+'保存しますか？'))return;
     body.connection={id:p,url,model,revision:aiSaved.ai_revision||''};
     if(remove||key)body.connection.key=remove?'':key;
     if(!remove && aiEl('ai-default').checked)body.ai_provider=p;
@@ -7061,7 +7355,7 @@ function setAiToggleUI(enabled) {
   document.body.classList.toggle('ai-off', !enabled);
   if (aiEnabled === enabled) return;
   aiEnabled = enabled;
-  aiRevision++;
+  invalidateAiWork();
   hideArticleTitleTooltip();
   if (currentArticle) {
     paneRevision++; document.getElementById("pane-work").replaceChildren();
@@ -7100,13 +7394,13 @@ function renderAiMode(){
   aiEl('ai-split').disabled=!local;
   aiEl('ai-add').disabled=!local||!freeConnection();
   aiEl('ai-panel').dataset.mode=mode;
-  aiEl('ai-mixed').hidden=!mixed;
-  aiEl('ai-base').open=true;
+  aiEl('ai-mixed').hidden=aiEl('route-extras').hidden=!mixed||!local;
+  aiEl('ai-base').open=!mixed||!baseModel(aiSaved.ai_provider);
   aiEl('ai-base-title').textContent=mixed?'基本の接続先':'接続先';
   aiEl('ai-base-summary').textContent=base+' の設定';
   const assigned=Object.keys(roles).filter(k=>aiSaved[k+'_model']).length;
   const summary=mode==='off'?'保存済みの翻訳や接続設定は残ります。':
-    !mixed&&!baseModel(aiSaved.ai_provider)?'接続先を保存してから各タブでモデルと指示を選べます。':
+    !mixed&&!baseModel(aiSaved.ai_provider)?'接続先を保存してから各機能でモデルと指示を選べます。':
     !mixed?'5機能とも '+base+' を使います。':
     '基本は '+base+'。個別指定は '+assigned+'件です。';
   aiEl('mode-status').classList.remove('bad');
@@ -7126,7 +7420,7 @@ async function chooseAiMode(mode){
   const routes=mode==='mixed'?aiSaved.saved_routes||{}:{};
   const cloud=enabled && !isLocalAi(base) ? Object.keys(roles).filter(k=>!routes[k+'_model'] && (!aiEnabled || aiSaved[k+'_model'])) : [];
   const external=enabled ? Object.entries(routes).filter(([k,v])=>v.startsWith('@')&&!isLocalAi(slotOf(v))&&(!aiEnabled||v!==aiSaved[k])):[];
-  if(external.length&&!confirm(external.map(([k,v])=>roles[k.slice(0,-6)]+' → '+aiNames[slotOf(v)]+(modelOf(v)?' / '+modelOf(v):'')).join('\n')+'\n保存した送信先を有効にしますか？')){renderAiMode();return;}
+  if(external.length&&!confirm(external.map(([k,v])=>roles[k.slice(0,-6)]+' → '+aiNames[slotOf(v)]+(modelOf(v)?' / '+modelOf(v):'')).join('\n')+'\n'+externalAiNotice+'保存した送信先を有効にしますか？')){renderAiMode();return;}
   const scrape=enabled && !aiEnabled && aiSaved.ai_scrape_enabled && !isLocalAi(base);
   if((cloud.length||scrape) && !confirm([...cloud.map(k=>roles[k]),...(scrape?['RSSのないサイトの記事検出']:[])].join('、')+' で '+aiNames[base]+' を使います。処理時に外部へ情報が送られ、料金がかかる場合があります。切り替えますか？')){
     renderAiMode();return;
@@ -7137,7 +7431,7 @@ async function chooseAiMode(mode){
     const data=await (await fetch('/api/settings',{cache:'no-store'})).json();
     setAiToggleUI(data[enabledKey]===true);
     loadAiPanel(data);
-    if(mode==='mixed'&&aiEl('ai-advanced').open)scanStudio();
+    if(mode==='mixed')scanStudio();
     setStatusText(enabled?'AIの使い方を変更しました':'AIをオフにしました');
   }catch(e){
     renderAiMode();
@@ -7185,38 +7479,11 @@ async function toggleWifiAuth() {
     aiEl('wifi-pw-msg').textContent='共有設定を保存できませんでした。';
   }finally{toggle.disabled=false;}
 }
-const promptLabels={base:'接続先',...Object.fromEntries(features.map(f=>[f.id,f.tab]))};
-function buildFeatureTabs(){
-  const nav=aiEl('prompt-options');
-  for(const [role,label] of Object.entries(promptLabels)){
-    const b=document.createElement('button');
-    b.type='button';
-    b.id='tab-'+role;
-    b.dataset.role=role;
-    b.innerHTML=uiIcon(role==='librarian'?'library':role);
-    b.append(label);
-    b.setAttribute('role','tab');
-    b.setAttribute('aria-controls',role==='base'?'connection-panel':'prompt-controls');
-    b.onclick=()=>selectPrompt(role);
-    nav.append(b);
-  }
-  nav.onkeydown=e=>{
-    const tabs=[...nav.children],i=tabs.indexOf(e.target);
-    const next={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:tabs.length-1}[e.key];
-    if(next===undefined)return;
-    e.preventDefault();
-    tabs[(next+tabs.length)%tabs.length].click();
-  };
-}
 function syncPromptNav(){
-  const base=aiEl('prompt-controls').hidden;
-  const role=base?'base':aiEl('hint-role').value;
-  aiEl('connection-panel').hidden=!base;
-  aiEl('prompt-name').textContent=base?'':roles[role]+'の指示';
-  aiEl(base?'connection-panel':'prompt-controls').setAttribute('aria-labelledby','tab-'+role);
-  for(const b of aiEl('prompt-options').children){
-    b.setAttribute('aria-selected',String(b.dataset.role===role));
-    b.tabIndex=b.dataset.role===role?0:-1;
+  const role=aiEl('hint-role').value;
+  aiEl('prompt-name').textContent=roles[role]+'の指示';
+  for(const b of aiEl('feature-routes').querySelectorAll('button')){
+    b.setAttribute('aria-expanded',String(!aiEl('prompt-controls').hidden&&b.dataset.role===role));
   }
 }
 function selectPrompt(role){
@@ -7224,15 +7491,12 @@ function selectPrompt(role){
   if(!base)aiEl('hint-role').value=role;
   aiEl('prompt-controls').hidden=base;
   aiEl('hint-preview').open=false;
-  if(base){syncPromptNav();autoCatalog();}
+  if(base){syncPromptNav();aiEl('ai-base').open=true;autoCatalog();}
   else{
     showHint();
     if(!studioScanned)scanStudio();
   }
-  const tab=aiEl('tab-'+role);
-  tab.focus({preventScroll:true});
-  tab.scrollIntoView({block:'nearest',inline:'nearest'});
-  tab.closest('.modal-body').scrollTop=0;
+  aiEl(base?'ai-base':'prompt-controls').scrollIntoView({block:'nearest'});
 }
 async function openPromptSettings(role){
   if(!aiEl('settings-modal').classList.contains('open'))await openSettings();
@@ -8304,17 +8568,34 @@ let _libIdleTimer = null;
 let _libIdleTurn = 0;
 
 let _libSearching = {title: '検索中...', sub: '新しい記事の見出しからおすすめを選んでいます'};
+// 設定保存時にサーバーで再計算した声の識別子を使う。別の配役には流用しない。
+let librarianLoad=0;
+function syncLibrarianVoice(data){
+  if(!_librariansLoaded||!data.voice_revision||!data.voice_cast)return;
+  if(data.voice_cast.length!==_librarians.length||data.voice_cast.some((id,i)=>id!==_librarians[i].id)){
+    ensureLibrarians(true);
+    return;
+  }
+  if(libRevision===data.voice_revision)return;
+  ++librarianLoad;
+  libRevision=data.voice_revision;
+  if(!_librarianRunning&&_librarianRecs.length&&libSavedRevision===libRevision){
+    renderLibrarianHeader();
+  }
+}
 async function ensureLibrarians(force) {
   if (_librariansLoaded && !force) return;
+  const load=++librarianLoad;
   try {
-    const res = await fetch('/api/librarians');
+    const res = await fetch('/api/librarians',{cache:'no-store'});
     const d = await res.json();
+    if(load!==librarianLoad)return;
     _librarians = d.librarians || [];
     libPairs=d.pairs||[];
     libRevision=d.voice_revision||'';
     readLayout(d);
     if (d.searching) _libSearching = d.searching;
-  } catch (e) { _librarians = []; }
+  } catch (e) { if(load!==librarianLoad||_librariansLoaded)return; _librarians = []; }
   _librariansLoaded = true;
   renderLibrarianHeader();
 }
@@ -8459,17 +8740,23 @@ const libStock={
   elder:['続きが気になるのう。','どんないきさつがあるんじゃろう。','ほう、目に留まる見出しじゃ。','詳しく確かめたいものじゃな。','ゆっくり読みたいのう。','どこが気になったかのう？','まずは続きを読んでみようかの。','休憩に一冊選ぶなら何がよいかのう？','短編集の間でひと休みもよいのう。'],
   polite:['この先が気になりますね。','どんな背景があるんでしょう？','あっ、この見出しが気になります！','詳しいところは本文で確かめましょう。','この記事もゆっくり読みたいですね。','どこが気になりましたか？','まずは続きを読んでみましょう。','休憩中は何を読みますか？','短編なら一つ読めそうですね！']
 };
+function addLibCredit(label,models){
+  const item=document.createElement('span'),title=document.createElement('b');
+  title.textContent=label;
+  item.append(title,' '+models.map(m=>m||'記録なし').join(' / '));
+  aiEl('lib-bubble-time').append(item);
+  return item;
+}
 function refreshLibVoiceNote(){
   const box=aiEl('lib-bubble-time');
   box.querySelector('.lib-voice-note')?.remove();
   if(!libConversation?.program)return;
-  const missing=libConversation.turns.slice(0,libConversation.breakStart).some(t=>t.line.template);
-  if(missing){
-    const note=document.createElement('span');
-    note.className='lib-voice-note';
-    note.textContent='　定型の紹介あり';
-    box.append(note);
-  }
+  const lines=libConversation.turns.slice(0,libConversation.breakStart);
+  const generated=lines.some(t=>!t.line.template);
+  const models=lastPicks?.speech_models;
+  const item=addLibCredit('セリフ',generated?(models?.length?models:[null]):['定型']);
+  item.className='lib-voice-note';
+  if(generated&&lines.some(t=>t.line.template))item.append('（一部定型）');
 }
 function arrangeLibProgram(d,recs){
   const cast=_librarians.map(l=>l.id);

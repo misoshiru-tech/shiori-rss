@@ -320,7 +320,7 @@ def local_models(provider='ollama'):
         return [], 'このPCのOllamaを起動し、もう一度お試しください。'
 
 
-def generate(config, prompt, schema=None, *, dialogue_system=None):
+def generate(config, prompt, schema=None, *, dialogue_system=None, local_timeout=None):
     """(text, model, error) を返す。応答本文や例外に含まれる機密情報を画面に出さない。"""
     provider = config.provider
     model = config.models[0] if config.models else ''
@@ -356,7 +356,10 @@ def generate(config, prompt, schema=None, *, dialogue_system=None):
                             'stream':False, 'reasoning_effort':'none',
                             'response_format':{'type':'json_schema','json_schema':{
                                 'name':'dialogue','strict':True,'schema':schema}}}
-                    result = _request(session, STUDIO + '/v1/chat/completions', body, timeout=180)
+                    # 一言だけのJSONに限定。複数記事の採点を途中で切らない。
+                    if model.startswith('qwen') and 'text' in schema.get('properties', {}):
+                        body['max_tokens'] = 96
+                    result = _request(session, STUDIO + '/v1/chat/completions', body, timeout=local_timeout or 180)
                     text = result['choices'][0]['message']['content']
                 else:
                     body = {'model': instance, 'input': prompt, 'stream': False, 'store': False,
@@ -382,9 +385,10 @@ def generate(config, prompt, schema=None, *, dialogue_system=None):
                 meta = info.get('model_info')
                 if _remote(info) or not isinstance(meta, dict) or not meta.get('general.architecture'):
                     return None, model, 'ローカルモデルと確認できないため送信しませんでした。'
-                result = _request(session, LOCAL + 'chat',
-                                  {'model': model, 'messages': messages, 'stream': False,
-                                   'options': {'num_ctx': 16384}}, timeout=240)
+                body = {'model': model, 'messages': messages, 'stream': False, 'options': {'num_ctx': 16384}}
+                if schema and local_timeout is not None:
+                    body['format'] = schema
+                result = _request(session, LOCAL + 'chat', body, timeout=local_timeout or 240)
                 text = result['message']['content']
             else:
                 if not config.key.startswith('sk-or-'):

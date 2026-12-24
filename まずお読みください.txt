@@ -1,4 +1,4 @@
-栞（Shiori） 1.0.0  ｜  Windows 11 x64
+栞（Shiori） 1.0.1  ｜  Windows 11 x64
 
 はじめに
   ZIPを右クリックして「すべて展開」→「展開」を選びます。

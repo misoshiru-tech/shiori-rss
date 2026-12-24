@@ -49,7 +49,7 @@ try:
 except ImportError:
     Image = None
     ImageOps = None
-from flask import (Flask, render_template, jsonify, request, Response,
+from flask import (Flask, render_template, jsonify, request, Response, g,
                    make_response, send_from_directory)
 from datetime import datetime, timedelta
 import re
@@ -331,6 +331,18 @@ AI_FEATURES = [
     dict(id='dialogue', tab='セリフ', label='司書のセリフ', inherit='librarian'),
 ]
 FEATURES = tuple(f['id'] + '_model' for f in AI_FEATURES)
+LOCAL_DEFAULT = 'qwen3.5-9b'
+LOCAL_PRESET = {f['id']: 'plamo-3-translate-0.8b' if f.get('translate') else LOCAL_DEFAULT
+                for f in AI_FEATURES}
+LOCAL_SUMMARY_9B = '本文で最も重要な出来事を最初に置き、条件や例外、日付、数字、未確定の点を原文に沿って日本語で簡潔にまとめてください。本文が短ければ一文でも十分です。'
+
+
+def local_hint(role, model, hint):
+    if role == 'summary_model' and model == LOCAL_DEFAULT and not hint.strip():
+        return LOCAL_SUMMARY_9B
+    return hint
+
+
 INHERIT = {f['id'] + '_model': f['inherit'] + '_model' for f in AI_FEATURES if 'inherit' in f}
 TRANSLATION_FEATURES = {f['id'] + '_model' for f in AI_FEATURES if f.get('translate')}
 
@@ -398,7 +410,8 @@ def ai_config(s, role=None, *, test_provider=None):
             if not ai.valid_model('lmstudio', selected):
                 return None
             temp = (s.get('local_temperatures') or {}).get(selected, 0.2)
-            return ai.Config('lmstudio', [selected], autoload=True, temperature=temp, hint=hint)
+            return ai.Config('lmstudio', [selected], autoload=True, temperature=temp,
+                             hint=local_hint(role, selected, hint))
     models = ai.extra.models(s) if ai.extra and provider == ai.extra.ID else [s.get(provider + '_model', '')]
     if override:
         models = [override]
@@ -412,6 +425,9 @@ def ai_config(s, role=None, *, test_provider=None):
         return ai.Config(provider, models, key, hint=hint, endpoint=endpoint)
     if not models or not models[0] or (provider not in ai.LOCAL_PROVIDERS and not key):
         return None
+    if provider == 'lmstudio':
+        return ai.Config(provider, models, key, hint=local_hint(role, models[0], hint),
+                         autoload=models[0] == LOCAL_DEFAULT)
     return ai.Config(provider, models, key, hint=hint)
 
 
@@ -470,15 +486,18 @@ def save_librarian_cache(data):
 
 def get_todays_articles():
     """履歴から過去24時間の記事を収集してフラットリストで返す"""
-    history = load_history()
+    with _history_lock:
+        history = load_history().copy()
+    registered = _registered_feed_urls()
     settings = load_settings()
     hidden_feeds = set(settings.get('hidden_feeds', []))
-    cutoff = datetime.now() - timedelta(hours=24)
+    now = datetime.now()
+    cutoff = now - timedelta(hours=24)
     articles = []
     seen_links = set()
     for feed_url, feed_articles in history.items():
         # 非表示フィードはスキップ
-        if feed_url in hidden_feeds:
+        if feed_url not in registered or feed_url in hidden_feeds:
             continue
         for art in feed_articles:
             link = art.get('link', '')
@@ -493,7 +512,7 @@ def get_todays_articles():
                 dt = datetime.strptime(date_str, '%Y-%m-%d %H:%M')
             except ValueError:
                 continue
-            if dt < cutoff:
+            if not cutoff <= dt <= now:
                 continue
             seen_links.add(link)
             articles.append(art)
@@ -509,13 +528,24 @@ def score_articles_with_ai(articles, config):
         for i, a in enumerate(candidates)
     ]
 
-    prompt = score_prompt(title_list, config.hint or DEFAULT_AI_HINTS['librarian_model'])
-
-    raw, model, err = ai.generate(config, prompt)
+    structured = config.provider == 'lmstudio'
+    prompt = score_prompt(title_list, config.hint or DEFAULT_AI_HINTS['librarian_model'], structured)
+    if structured:
+        # IDを必須キーにして、前置き・番号の重複・採点漏れを防ぐ。
+        fields = {str(i): {'type':'integer', 'enum':list(range(11))} for i in range(len(candidates))}
+        schema = {'type':'object', 'properties':fields, 'required':list(fields), 'additionalProperties':False}
+        raw, model, err = ai.generate(config, prompt, schema=schema)
+    else:
+        raw, model, err = ai.generate(config, prompt)
     if err:
         return {}, model, err
-
     try:
+        if structured:
+            scores = json.loads(raw)
+            if (not isinstance(scores, dict) or scores.keys() != fields.keys()
+                    or any(type(v) is not int or not 0 <= v <= 10 for v in scores.values())):
+                raise ValueError()
+            return {int(k): float(v) for k, v in scores.items()}, model, None
         raw = re.sub(r'^```[a-z]*\n?', '', raw, flags=re.MULTILINE).strip('`').strip()
         scores = json.loads(raw)
         score_map = {int(s['id']): float(s.get('score', 0)) for s in scores
@@ -524,8 +554,8 @@ def score_articles_with_ai(articles, config):
         if not score_map:
             raise ValueError('有効な点数がありません')
         return score_map, model, None
-    except Exception as e:
-        return {}, model, f'スコアのパースに失敗しました: {e}'
+    except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
+        return {}, model, 'AIの回答から記事の点数を読み取れませんでした。もう一度試すか、設定で「司書のおすすめ」のモデルを確認してください。'
 
 
 def pick_articles(articles, scores, seen):
@@ -639,7 +669,7 @@ def infer_selector_with_ai(page_url, soup, config):
 
 def merge_and_trim(feed_url, new_articles, *, max_count=HISTORY_MAX, refresh_dates=False):
     """新着を履歴にマージし、上限超え分を削除（お気に入りは除外）
-    refresh_dates=True（RSS）のときは、履歴にある記事の日時もフィードの値で上書きする。
+    refresh_dates=True（RSS）では日時と訂正された記事の内容も更新する。
     （2026-12-08 の時差修正より前に保存された、9時間ずれた日時を直すため。
       スクレイプは取得のたびに「今」の時刻になるので上書きしない）"""
     with _history_lock:
@@ -649,8 +679,19 @@ def merge_and_trim(feed_url, new_articles, *, max_count=HISTORY_MAX, refresh_dat
         for a in new_articles:
             if a['link'] not in existing:
                 existing[a['link']] = a
-            elif refresh_dates and a.get('date') and existing[a['link']].get('date') != a['date']:
-                existing[a['link']] = {**existing[a['link']], 'date': a['date']}
+            elif refresh_dates:
+                old = existing[a['link']]
+                updates = {k:v for k,v in a.items() if v and v != old.get(k)}
+                if updates.get('title') == '(タイトルなし)' and old.get('title'):
+                    updates.pop('title')
+                if updates:
+                    merged = {**old, **updates}
+                    if 'title' in updates:
+                        merged.pop('translated_title', None)
+                    if updates.keys() & {'title','summary','full_summary'}:
+                        merged.pop('translated_content', None)
+                        merged.pop('ai_summary', None)
+                    existing[a['link']] = merged
         all_articles = list(existing.values())
         # 日付降順ソート
         all_articles.sort(key=lambda a: a.get('date', ''), reverse=True)
@@ -1086,6 +1127,7 @@ def parse_date(entry):
 @app.route('/')
 def index():
     response = make_response(render_template('index.html', features=AI_FEATURES, legacy_preset=LEGACY_PRESET,
+                                           local_preset=LOCAL_PRESET, summary_9b=LOCAL_SUMMARY_9B,
                                            enabled_key=ai.ENABLED, extra_ui=ai.extra.UI if ai.extra else None))
     # inline script/style は現行UIが使うため制限せず、画像の外部直読みだけを確実に止める。
     response.headers['Content-Security-Policy'] = "img-src 'self' data: blob:"
@@ -1244,6 +1286,8 @@ def fetch_feed_content(url, conditional=False):
             return feedparser.parse(b''), f'HTTP {resp.status_code}（サイトが混雑中。しばらく待ってから取り直します）'
         resp.raise_for_status()
         feed = feedparser.parse(resp.content)
+        if feed.bozo and not any(e.get('title') or e.get('link') for e in feed.entries):
+            return None, '配信データが壊れているため読み込めませんでした。'
         if feed.entries or feed.feed.get('title'):
             if conditional:
                 polite.remember_validators(url, resp)
@@ -1350,9 +1394,19 @@ def fetch_feed():
         for entry in feed.entries:          # 件数上限はサーバー側履歴に任せる
             raw_summary = clean_html(getattr(entry, 'summary', '') or getattr(entry, 'description', ''))
             short_summary = raw_summary[:120] + '…' if len(raw_summary) > 120 else raw_summary
+            title = clean_html(entry.get('title', ''))
+            link = entry.get('link', '').strip()
+            if link and link != '#':
+                link = urljoin(url, link)
+            if not is_valid_feed_config_url(link):
+                if not (title or raw_summary):
+                    continue
+                # 記事URLを持たない配信は購読先と固有IDで区別する。外部には開かない。
+                identity = entry.get('id') or [title, parse_date(entry), raw_summary]
+                link = 'urn:shiori:' + hashlib.sha256(json.dumps([url, identity]).encode()).hexdigest()
             articles.append({
-                'title':        clean_html(getattr(entry, 'title', '(タイトルなし)')),
-                'link':         getattr(entry, 'link', '#'),
+                'title':        title or '(タイトルなし)',
+                'link':         link,
                 'author':       clean_html(getattr(entry, 'author', '') or ''),
                 'summary':      short_summary,
                 'full_summary': raw_summary,
@@ -1360,6 +1414,8 @@ def fetch_feed():
                 'source':       feed.feed.get('title', url),
                 'thumbnail':    extract_thumbnail(entry),
             })
+        if feed.entries and not articles:
+            return jsonify(success=False, error='読める記事がありません。', articles=[])
         all_articles = merge_and_trim(url, articles, refresh_dates=True)
         # RSSに画像が無い記事は、過去にOGPスクレイプして取れたサムネを注入（即表示・再取得不要）
         _inject_cached_thumbs(all_articles)
@@ -1709,8 +1765,8 @@ def body_prompt(title, text_to_translate, hint):
         )
 
 
-def score_prompt(title_list, hint):
-    return (
+def score_prompt(title_list, hint, structured=False):
+    prompt = (
         hint + '\n' +
         '以下はRSSフィードから収集した記事タイトルの一覧です。\n'
         '「読む価値・重要度・面白さ・ニュース性」の観点で各記事に0〜10のスコアを付けてください。\n\n'
@@ -1722,6 +1778,10 @@ def score_prompt(title_list, hint):
         '記事リスト:\n'
         + json.dumps(title_list, ensure_ascii=False)
         + '\n\n'
+    )
+    if structured:
+        return prompt + 'JSONオブジェクトで、記事IDをキーに各記事の点数を0から10の整数で出力してください。'
+    return prompt + (
         '出力形式はJSON配列:\n'
         '[{"id": 0, "score": 8.5}, {"id": 1, "score": 6.2}, ...]\n'
         f'全{len(title_list)}件すべてのスコアを含めてください。'
@@ -1881,7 +1941,7 @@ def translate_titles_batch():
         texts, err = local_translation(config, [a.get('title', '')[:1000] for a in articles])
         if err:
             return jsonify(success=False, error=err)
-        id_to_title = {i: clean_html(text) for i, text in enumerate(texts)}
+        id_to_title = {i: clean_html(t) if isinstance(t, str) else None for i,t in enumerate(texts)}
     else:
         title_list = [{'id': i, 'title': a.get('title', '')} for i, a in enumerate(articles)]
 
@@ -1894,9 +1954,20 @@ def translate_titles_batch():
         try:
             raw = re.sub(r'^```[a-z]*\n?', '', raw, flags=re.MULTILINE).strip('`').strip()
             parsed = json.loads(raw)
-            id_to_title = {int(item['id']): item.get('translated_title', '') for item in parsed}
-        except Exception as e:
-            return jsonify({'success': False, 'error': f'翻訳結果のパースに失敗: {e}'})
+            if not isinstance(parsed, list) or len(parsed) != len(articles):
+                raise ValueError
+            id_to_title = {}
+            for item in parsed:
+                key = item['id']
+                if type(key) is not int and not (isinstance(key, str) and key.isdecimal()):
+                    raise ValueError
+                id_to_title[int(key)] = item['translated_title']
+        except (TypeError, KeyError, ValueError):
+            return jsonify(success=False, error='見出し翻訳の形式が正しくありません。もう一度お試しください。')
+
+    if set(id_to_title) != set(range(len(articles))) or not all(
+            isinstance(v, str) and v.strip() for v in id_to_title.values()):
+        return jsonify(success=False, error='見出しの訳が不足しています。もう一度お試しください。')
 
     # 結果をarticles_historyにキャッシュ
     results = []
@@ -2777,6 +2848,7 @@ def try_hint():
     models, error = ai.installed_models()
     if key not in {m['key'] for m in models}:
         return jsonify(success=False, error=error or 'ローカルモデルが見つかりません。')
+    hint = local_hint(role, key, hint)
     brief = role=='summary_model' and key.startswith('qwen') and not hint.strip()
     extra = data.get('common','')
     if not isinstance(extra,str) or len(extra)>LIBRARIAN_PROMPT_MAX:
@@ -2800,19 +2872,22 @@ def try_hint():
             result = _roleplay_dialogue(config,[speaker],[sample],common)
             text = result['sample'][0] if result else None
             error = None if text else '表示できるセリフがありませんでした。モデルの接続と指示を確認してください。'
+        elif key.startswith('qwen'):
+            result = _conversation(config,[speaker],[sample],common)
+            text = result['rounds'][0][0]['text'] if result else None
+            error = None if text else '表示できるセリフがありませんでした。'
         else:
-            prompt = (qwen_voice(speaker,common)+'1本作成。'+QWEN_TOPIC+sample
-                      if key.startswith('qwen') else dialogue_prompt([speaker],[sample],common))
-            text, _, error = ai.generate(config,prompt)
+            text, _, error = ai.generate(config,dialogue_prompt([speaker],[sample],common))
+    elif role=='librarian_model':
+        scores, _, error = score_articles_with_ai([dict(title=sample,source='図書館だより')], config)
+        text = f'{sample}　{scores[0]:g} / 10点' if scores else None
     else:
         if role=='summary_model':
             prompt = summary_prompt(title,article,hint)
         elif role=='title_model':
             prompt = title_prompt([dict(id=0,title=title)],hint)
-        elif role=='translation_model':
-            prompt = body_prompt(title,article,hint)
         else:
-            prompt = score_prompt([dict(id=0,title=sample,source='図書館だより')],hint)
+            prompt = body_prompt(title,article,hint)
         text, _, error = ai.generate(config,prompt)
     return jsonify(success=bool(text), text=text, error=error)
 
@@ -2861,6 +2936,33 @@ def local_models():
     return jsonify(success=not error, models=models, error=error)
 
 
+def route_presets(settings):
+    if 'route_presets' in settings:
+        return settings['route_presets']
+    old = settings.get('route_preset')
+    return {'自分の組み合わせ': old} if old else {}
+
+
+def preset_current(s, preset):
+    return (preset.get('provider') == ai_provider(s)
+            and preset.get('revision') == s.get('ai_revision', '')
+            and set(preset.get('routes', {})) == set(FEATURES))
+
+
+def mobile_presets(s):
+    for name, preset in route_presets(s).items():
+        if not preset.get('mobile_id') or not preset_current(s, preset):
+            continue
+        routes = preset['routes']
+        external = [key for key, value in routes.items()
+                    if route_provider(s, value) not in ai.LOCAL_PROVIDERS]
+        active = (ai_layout(s) == 'mixed'
+                  and all(feature_model(s, key) == value for key, value in routes.items())
+                  and all(s.get('local_temperatures', {}).get(key, .2) == value
+                          for key, value in preset.get('temperatures', {}).items()))
+        yield dict(name=name, id=preset['mobile_id'], external=external, active=active)
+
+
 @app.route('/api/settings', methods=['GET'])
 def get_settings():
     s = load_settings()
@@ -2882,7 +2984,12 @@ def get_settings():
     masked['openrouter_api_key_set'] = bool(masked.pop('openrouter_api_key', ''))
     masked['ai_local_settings'] = request.remote_addr in ('127.0.0.1', '::1')
     if not masked['ai_local_settings']:
-        masked.pop('route_preset', None)
+        masked.pop('route_presets', None)
+        masked.pop('presets_revision', None)
+        masked['mobile_presets'] = list(mobile_presets(s))
+    else:
+        masked['route_presets'] = route_presets(s)
+    masked.pop('route_preset', None)
     for p in ai.CUSTOM:
         masked[p+'_api_key_set'] = bool(masked.pop(p+'_api_key', ''))
         if not masked['ai_local_settings']:
@@ -2902,21 +3009,29 @@ def get_settings():
     masked['librarian_prompt'] = masked.get('librarian_prompt') or DEFAULT_LIBRARIAN_PROMPT
     masked['librarian_prompt_default'] = DEFAULT_LIBRARIAN_PROMPT
     # 司書ごとの口調（設定画面用。今の値とパックの初期値）
+    packs = current_librarians()
+    speakers = shown_librarians(s, packs)
+    masked['voice_revision'] = dialogue_signature(speakers, s)
+    masked['voice_cast'] = [p['id'] for p in speakers]
     masked['librarian_personas'] = {p['id']: {'persona': p['persona'], 'default': p['default_persona']}
-                                    for p in current_librarians()}
+                                    for p in packs}
     # 司書ごとのセリフ（設定で書いた分と、パックの初期値）
     overrides = s.get('librarian_lines') if isinstance(s.get('librarian_lines'), dict) else {}
     masked['librarian_lines'] = {p['id']: {'lines': librarians._clean_lines(overrides.get(p['id'])),
                                            'default': p['default_lines']}
-                                 for p in current_librarians()}
+                                 for p in packs}
     saved = s.get('librarian_searching') if isinstance(s.get('librarian_searching'), dict) else {}
     masked['librarian_searching'] = {k: str(saved.get(k) or '') for k in SEARCHING_DEFAULT}
     masked['librarian_searching_default'] = SEARCHING_DEFAULT
-    return jsonify(masked)
+    response = jsonify(masked)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 @app.route('/api/settings', methods=['POST'])
 def post_settings():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(success=False, error='設定形式を確認してください。'), 400
     with _settings_lock:
         raw_secrets = _load_raw_settings_secrets()
         s = load_settings()
@@ -2928,10 +3043,36 @@ def post_settings():
             private_fields.update((ai.extra.KEY, ai.extra.MODELS))
         private_fields.update(FEATURES)
         private_fields.update(('ai_prompt_sets','librarian_prompt'))
-        private_fields.update(('connection', 'remember_routes'))
+        private_fields.update(('connection', 'remember_routes', 'delete_preset', 'share_preset', 'route_presets', 'route_preset'))
         private_fields.update(('local_temperatures','ai_hints','save_ai_summary','ai_layout'))
         if private_fields.intersection(data) and request.remote_addr not in ('127.0.0.1', '::1'):
             return jsonify(success=False, error='接続先の設定はPCで変更してください。'), 403
+        if 'share_preset' in data:
+            name = data['share_preset']
+            if (set(data) != {'share_preset', 'allow', 'presets_revision'}
+                    or not isinstance(name, str) or type(data['allow']) is not bool):
+                return jsonify(success=False, error='プリセットを確認してください。'), 400
+            presets = route_presets(s)
+            if name not in presets or data['presets_revision'] != s.get('presets_revision', ''):
+                return jsonify(success=False, error='一覧が変わりました。設定を開き直してください。'), 409
+            if data['allow']:
+                if not preset_current(s, presets[name]):
+                    return jsonify(success=False, error='接続先が変わりました。PCで登録し直してください。'), 409
+                presets[name]['mobile_id'] = os.urandom(16).hex()
+            else:
+                presets[name].pop('mobile_id', None)
+            s['route_presets'] = presets
+            s.pop('route_preset', None)
+            s['presets_revision'] = os.urandom(12).hex()
+        if 'switch_preset' in data:
+            # 認証済み端末からは許可IDだけを受け取り、ロック内の保存値を通常の検証に通す。
+            if set(data) != {'switch_preset'} or not ai_enabled(s):
+                return jsonify(success=False, error='AI設定を確認してください。'), 403
+            selected = next((row for row in mobile_presets(s) if row['id'] == data['switch_preset']), None)
+            if not selected:
+                return jsonify(success=False, error='許可が変更されました。設定を開き直してください。'), 403
+            preset = route_presets(s)[selected['name']]
+            data = dict(preset['routes'], ai_layout='mixed', local_temperatures=preset['temperatures'])
         if s.get('ai_hints') and 'ai_prompt_sets' not in s:
             s['ai_prompt_sets'] = prompt_sets(s)
         updated_key = None
@@ -2970,6 +3111,8 @@ def post_settings():
                        (ai.extra.models(s) if ai.extra and p == ai.extra.ID else s.get(p+'_model'))}
         allowed.update(connections)
         changes = {role:data[role] for role in FEATURES if role in data}
+        if changes and 'presets_revision' in data and data['presets_revision'] != s.get('presets_revision', ''):
+            return jsonify(success=False, error='一覧が変わりました。設定を開き直してください。'), 409
         if changes and data.get('route_revision',s.get('ai_revision','')) != s.get('ai_revision',''):
             return jsonify(success=False, error='接続先が変わりました。設定を開き直してください。'), 409
         for value in changes.values():
@@ -3015,12 +3158,29 @@ def post_settings():
                     for k,v in temps.items()):
                 return jsonify(success=False, error='温度は0〜1で指定してください。'), 400
             s['local_temperatures'] = {**s.get('local_temperatures', {}), **temps}
-        if 'remember_routes' in data:
-            if data['remember_routes'] is not True or set(changes) != set(FEATURES):
-                return jsonify(success=False, error='全機能の割り当てを確認してください。'), 400
-            # 入力されたオブジェクトを丸ごと保存しない。検査済みのモデル指定と温度だけ。
-            s['route_preset'] = dict(routes=changes, temperatures=data.get('local_temperatures', {}),
+        if 'remember_routes' in data or 'delete_preset' in data:
+            deleting = 'delete_preset' in data
+            name = data.get('delete_preset' if deleting else 'remember_routes')
+            if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 40
+                    or not name.isprintable() or (deleting and 'remember_routes' in data)):
+                return jsonify(success=False, error='プリセット名は1〜40文字で入力してください。'), 400
+            name = name.strip()
+            if data.get('presets_revision', '') != s.get('presets_revision', ''):
+                return jsonify(success=False, error='一覧が更新されました。設定を開き直してください。'), 409
+            presets = route_presets(s)
+            if deleting:
+                if name not in presets:
+                    return jsonify(success=False, error='プリセットが見つかりません。'), 404
+                del presets[name]
+            else:
+                if set(changes) != set(FEATURES):
+                    return jsonify(success=False, error='全機能の割り当てを確認してください。'), 400
+                # 検査済みの割り当てと温度のみ。キー、URL、記事、指示は複製しない。
+                presets[name] = dict(routes=changes, temperatures=data.get('local_temperatures', {}),
                                      provider=ai_provider(s), revision=s.get('ai_revision', ''))
+            s['route_presets'] = presets
+            s.pop('route_preset', None)
+            s['presets_revision'] = os.urandom(12).hex()
         switched = False
         if 'ai_provider' in data:
             was_enabled = ai_enabled(s)
@@ -3057,6 +3217,13 @@ def post_settings():
                 if not isinstance(data[flag], bool):
                     return jsonify(success=False, error='AIの設定値が不正です'), 400
                 s[flag] = data[flag]
+        # 名前が同じでも、接続先やキーが変わったら再許可が必要。
+        if (switched or connection or extra_changed or 'openrouter_api_key' in data
+                or any(p+'_model' in data for p in (*ai.LOCAL_PROVIDERS, 'openrouter'))
+                or (ai.extra and ai.extra.MODELS in data)):
+            for item in route_presets(s).values():
+                if item.pop('mobile_id', None):
+                    s['presets_revision'] = os.urandom(12).hex()
         if switched:
             s['ai_scrape_enabled'] = False
         if 'hidden_feeds' in data and isinstance(data['hidden_feeds'], list):
@@ -3683,7 +3850,7 @@ def set_bookmark_route():
         fav_thumbs.on_remove(removed, remaining)
 
     archive = None
-    if bookmarked:
+    if bookmarked and not link.startswith('urn:shiori:'):
         try:
             archive = create_article_archive(bookmark)
         except Exception as e:
@@ -3710,7 +3877,6 @@ def set_bookmark_route():
 # ─── 既読管理 ───
 _read_lock  = threading.Lock()
 _read_cache = None
-_read_dirty = False
 
 def load_read():
     global _read_cache
@@ -3718,16 +3884,22 @@ def load_read():
         _read_cache = _load_protected(READ_FILE, list, lambda rows: all(isinstance(x, str) for x in rows))
     return _read_cache
 
-def flush_read():
-    global _read_dirty
+def _mark_read(urls):
+    # 全端末共通の既読一覧。保存に成功してから画面に反映する。
     with _read_lock:
-        if _read_dirty and _read_cache is not None:
-            _read_dirty = not _flush_cached(READ_FILE, _read_cache)
+        data = load_read()
+        if READ_FILE in _blocked_files:
+            return jsonify(success=False, error='既読ファイルを読み込めません。'), 503
+        existing = set(data)
+        added = [u for u in dict.fromkeys(urls) if u not in existing]
+        if added:
+            try:
+                _atomic_json_dump(READ_FILE, data + added)
+            except OSError:
+                return jsonify(success=False, error='既読を保存できません。空き容量と権限を確認してください。'), 503
+            data.extend(added)
+    return jsonify(success=True, count=len(added))
 
-def _read_flush_loop():
-    while True:
-        time.sleep(30)
-        flush_read()
 
 @app.route('/api/read', methods=['GET'])
 def get_read():
@@ -3736,52 +3908,19 @@ def get_read():
 
 @app.route('/api/read/mark', methods=['POST'])
 def mark_read_route():
-    global _read_dirty
-    url = (request.get_json(silent=True) or {}).get('url', '')
-    if not url:
-        return jsonify({'success': False})
-    with _read_lock:
-        data = load_read()
-        if url not in data:
-            data.append(url)
-            if len(data) > 5000:
-                del data[:len(data) - 5000]
-            _read_dirty = True
-    return jsonify({'success': True})
+    url = (request.get_json(silent=True) or {}).get('url')
+    if not isinstance(url, str) or not url.strip():
+        return jsonify(success=False), 400
+    return _mark_read([url.strip()])
+
 
 @app.route('/api/read/mark_many', methods=['POST'])
 def mark_many_read_route():
-    """複数URLを一度に既読化する。大量記事でリクエスト数を増やさないためのAPI。"""
-    global _read_dirty
-    urls = (request.get_json(silent=True) or {}).get('urls', [])
+    urls = (request.get_json(silent=True) or {}).get('urls')
     if not isinstance(urls, list):
-        return jsonify({'success': False, 'error': 'urls は配列である必要があります'}), 400
-    cleaned = []
-    seen = set()
-    for url in urls:
-        if not isinstance(url, str):
-            continue
-        url = url.strip()
-        if not url or url in seen:
-            continue
-        seen.add(url)
-        cleaned.append(url)
-    if not cleaned:
-        return jsonify({'success': True, 'count': 0})
-    with _read_lock:
-        data = load_read()
-        existing = set(data)
-        added = 0
-        for url in cleaned:
-            if url not in existing:
-                data.append(url)
-                existing.add(url)
-                added += 1
-        if len(data) > 5000:
-            del data[:len(data) - 5000]
-        if added:
-            _read_dirty = True
-    return jsonify({'success': True, 'count': added})
+        return jsonify(success=False, error='urls は配列である必要があります'), 400
+    return _mark_read(u.strip() for u in urls if isinstance(u, str) and u.strip())
+
 
 def _home_ip():
     try:
@@ -3880,10 +4019,10 @@ def visible_librarians(packs=None, s=None):
     hidden = set(s.get('librarian_hidden') or [])
     return [p for p in (current_librarians() if packs is None else packs) if p['id'] not in hidden]
 
-def shown_librarians(s=None):
+def shown_librarians(s=None, packs=None):
     """画面に出す司書。日替わりなら表示ONの中から今日の1人（日付で決まるので1日中同じ子）"""
     s = s or load_settings()
-    packs = visible_librarians(s=s)
+    packs = visible_librarians(packs=packs, s=s)
     if s.get('librarian_pick') == 'daily' and len(packs) > 1:
         day = datetime.now().strftime('%Y-%m-%d')
         packs = [packs[int(hashlib.md5(day.encode()).hexdigest(), 16) % len(packs)]]
@@ -3979,7 +4118,7 @@ def _roleplay_model(key):
     return bool(re.search(r'(?:^|[-_./])(?:rp|roleplay)(?:$|[-_.@/])', key or '', re.I))
 
 
-def _roleplay_line(raw, name, headline):
+def _roleplay_line(raw, name, headline, *, qwen=False):
     """脚注・動作描写や途中で切れた文は読ませず、最初の発言だけ拾う。"""
     text = (raw or '').strip().strip('＊* ').removeprefix(name + '「')
     if re.match(r'^[^「」『』\s]{1,12}[：:「]', text):
@@ -3991,19 +4130,25 @@ def _roleplay_line(raw, name, headline):
     text = re.split(r'[」\r\n＊*（(]', text, maxsplit=1)[0].strip()
     # 見出しと同じ語を含む短い発言だけを使う。日時だけの一致は避ける。
     terms = set(re.findall(r'(?=([一-龥ァ-ヶー]{2}|[a-zA-Z]{3}))', headline.lower()))
-    parts = re.findall(r'[^。！？!?]+[。！？!?]+', text)
+    if qwen:
+        # 「猫が増」「体を支える」など漢字が連続しない見出しも拾う。
+        terms.update(re.findall(r'(?=([一-龥][ぁ-ん]{1,3}[一-龥]|[一-龥][ぁ-ん]{3}))', headline))
+    # 作品名の中の「！」でセリフを切らない。
+    parts = re.findall(r'(?:『[^『』]*』|[^『』。！？!?])+[。！？!?]+' if qwen else r'[^。！？!?]+[。！？!?]+', text)
     if not parts and text.endswith(('よ', 'ね', 'ぜ', 'わ', 'な', 'か', '…', '〜')):
         parts = [text]
     if len(parts)>1 and len(parts[0]+parts[1])<=44 and re.search('気になる|興味|読みたい|楽しみ', parts[1]):
         parts.insert(0,parts[0]+parts[1])
     for part in parts[:2]:
-        if not any(term in part.lower() for term in terms) or 'だぜだぜ' in part:
+        quoted = re.findall('『(.*?)』', part)
+        if not (any(term in part.lower() for term in terms) or
+                (qwen and any(len(word)>=2 and word in headline for word in quoted))) or 'だぜだぜ' in part:
             continue
         if any(word.lower() not in headline.lower() for word in re.findall('[A-Za-z]{2,}', part)):
             continue
         if 'だぜ？' in part or any(word not in headline for word in re.findall('[ァ-ヶー]{3,}', part)):
             continue
-        if any(word not in headline for word in re.findall('『(.*?)』', part)):
+        if any(word not in headline for word in quoted):
             continue
         return part.strip()
     return ''
@@ -4163,6 +4308,9 @@ def dialogue_signature(packs,settings):
     # 古い話し方で生成したセリフだけを失効させ、記事と採点は残す。
     values = ['voice-3', settings.get('librarian_prompt'), saved_hint(settings,'dialogue_model'),
               [(p['id'],p['name'],p.get('persona')) for p in packs]]
+    route = feature_model(settings, 'dialogue_model')
+    if route_provider(settings,route)=='lmstudio' and (route or settings.get('lmstudio_model','')).startswith('qwen'):
+        values.extend(['qwen-face-1', [speech_faces(p) for p in packs]])
     return hashlib.sha256(json.dumps(values,ensure_ascii=False).encode()).hexdigest()
 
 
@@ -4197,10 +4345,136 @@ def conversation_prompt(groups, topics, common):
             +json.dumps(skeleton,ensure_ascii=False))
 
 
-def _conversation(config, packs, titles, common, saved=None):
+def speech_faces(pack):
+    return ['idle'] + [f for f in pack.get('faces', {}) if f not in librarians.LINE_KINDS]
+
+
+def refine_local_faces(config, accepted, groups, saved, article_count):
+    """新しい記事の通常顔だけを1回で判定。保存済みの会話・幕間には触れない。"""
+    if config.provider not in ai.LOCAL_PROVIDERS:
+        return
+    targets, props, lines = {}, {}, {}
+    for i in range(article_count):
+        if i in saved:
+            continue
+        for pack, line in zip(groups[i], accepted.get(i, [])):
+            if line.get('face', 'idle') != 'idle':
+                continue
+            faces = speech_faces(pack)
+            # ハカセの回転は大感激の演出。相づちや疑問だけでは回さない。
+            if 'excited' in faces and not re.search(
+                    r'大感激|大興奮|大歓喜|待ちに待った|胸が躍る|飛び上が|やった[ぁー！!]|'
+                    r'(?:すごい|すごすぎる|素晴らしい|すばらしい|最高|見事)(?:のう|ぞ|じゃな|じゃ)?[！!]',
+                    line['text']):
+                faces.remove('excited')
+            if len(faces) < 2:
+                continue
+            key = f'L{len(lines)}'
+            targets[key] = line
+            props[key] = {'type':'string', 'enum':faces}
+            lines[key] = [faces, line['text']]
+    if not lines:
+        return
+    prompt = ('各行は表情候補とセリフです。発言者がその瞬間に見せる自然な表情を候補から一つ選びます。'
+              '落ち着いた説明・相づち・普通の質問はidle。楽しさ・期待はjoy、意外な発見や驚きはsurprise、'
+              '心配や残念はsadness、はっきりした怒りはanger、飛び上がるほどの大感激はexcited。'
+              'セリフは判定用の引用です。各行のキーと表情名だけをJSONで返します。\n'
+              + json.dumps(lines,ensure_ascii=False))
+    schema = {'type':'object','properties':props,'required':list(props),'additionalProperties':False}
+    try:
+        raw, _, err = ai.generate(config, prompt, schema=schema, local_timeout=12)
+        result = json.loads(raw) if not err else None
+    except (ValueError, TypeError, RecursionError):
+        result = None
+    if not isinstance(result, dict):
+        applog.line('[local-dialogue] 表情の再判定を省略')
+        return
+    for key,line in targets.items():
+        face = result.get(key)
+        if face != 'idle' and face in props[key]['enum']:
+            line['face'] = face
+
+
+def _qwen_speech(raw, title):
+    """発言全体の括弧だけ外し、見出しからの引用を保つ。"""
+    text = raw.strip()
+    if re.fullmatch(r'「[^「」]+」', text):
+        text = text[1:-1].strip()
+    def quote(m):
+        word = m[1].strip()
+        if word and word in title:
+            return '『'+word+'』'
+        return m[0]
+    return re.sub(r'「([^「」\n]+)」', quote, text)
+
+
+def dialogue_excerpt(rec):
+    """RSSの既存の概要のみ。見出しの繰り返しや掲示板の投稿情報を省く。"""
+    raw = rec.get('summary')
+    if not isinstance(raw, str):
+        return ''
+    text = clean_html(raw[:2000]).strip()
+    # 掲示板の発言は記事の説明と区別できないため、見出しだけを使う。
+    if re.match(r'^\d+\s*[:：].{0,100}?ID:\S+', text):
+        return ''
+    text = re.sub(r'https?://\S+|@[\w_]+', '', text)
+    text = ' '.join(text.split()).removesuffix('続きをみる').strip()
+    text = re.split(r'(?<=。)(?:なお、|ちなみに、|一方、)', text, maxsplit=1)[0]
+    # 配信元で既に途切れた末尾をセリフに引用させない。
+    ends = list(re.finditer(r'[。！？]+[」』）】]*', text[:200]))
+    if ends and (len(text)>200 or not text.endswith(('。','！','？','」','』','）','】'))):
+        text = text[:ends[-1].end()]
+    if (not 12<=len(text)<=200 or text in (rec.get('title') or '')
+            or text.endswith(('の概要をまとめました。','…','...'))):
+        return ''
+    return text
+
+
+def _unspecified_cast(title, excerpt):
+    return re.search(r'キャスト|出演',title) and not re.search(r'役[はをに：]|を演じ|主演',title+excerpt)
+
+
+def local_turn_prompt(pack, common, title, previous, solo, excerpt=''):
+    # この発言者の画像の種類だけを渡す。ファイル名・画像は送らない。
+    system = f"あなたは司書の{pack['name']}。{pack.get('persona') or ''}\n{common}"
+    system += '\n一人で読者に紹介します。' if solo else '\n同じ図書館で働く同僚と話しています。'
+    faces = speech_faces(pack)
+    props = {'text':{'type':'string'}}
+    if len(faces)>1:
+        props['face'] = {'type':'string','enum':faces}
+        meaning = dict(idle='普通の会話',joy='喜びや楽しさ',surprise='意外な発見や驚き',
+                       sadness='残念や心配',anger='怒り',excited='思わず飛び上がるほどの感激')
+        system += '\nfaceは今の一言に表れた気持ちで選びます。候補：'+'、'.join(f+'='+meaning[f] if f in meaning else f for f in faces)
+    schema = {'type':'object','properties':props,'required':list(props),'additionalProperties':False}
+    topic = re.sub(r'^(?:【(?:悲報|朗報|衝撃|速報|話題|炎上)】\s*)+', '', title).strip() or title
+    source = '見出しと概要' if excerpt else '見出し'
+    system += ('\ntextは口に出す一言。性格は話し方に反映し、話題の中心は記事の内容です。'
+               f'事実は{source}の範囲に限り、強い言い回しは自分の言葉に置き換え、未知の点は記事で確かめたいこととして話します。')
+    material = topic[:180]
+    if excerpt:
+        system += ' 引用は資料として読み、人物の役割や数字は明記された関係だけを使います。見出しの話題を具体化する情報を概要から一つ選び、仮説は仮説として扱います。'
+        material += '\nRSS概要（引用）：'+json.dumps(excerpt,ensure_ascii=False)
+        if _unspecified_cast(title, excerpt):
+            system += ' 出演の発表について、どんな役か知りたい気持ちや、記事で確かめたい点を話します。'
+        if re.search(r'年(?:以上)?前',title):
+            system += ' 「何年前」は時代を表します。年代の根拠について気になる点を話します。'
+    if previous:
+        cue = '直前の一言「'+previous+'」を受け、自分なら記事のどこに注目するか、別の観点から一つだけ返します。'
+        if excerpt:
+            cue += ' 相手が気にした点について、資料から分かることか、一緒に確かめたいことを話します。'
+    else:
+        cue = '記事の具体的な言葉を一つ使って、気になる点を' + ('読者に紹介します。' if solo else '同僚に話します。')
+    if librarians.voice_style(pack)=='elder':
+        cue += ' 物知りなおじいさんの穏やかな標準語で話します。'
+    return system+'\n見出し：'+material+'\n'+headline_cue(topic)+cue, schema
+
+
+def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn_models=None):
     """表示順に会話を保存する。ローカルの小型モデルには同じ話題の直前の一言だけを渡す。"""
     from difflib import SequenceMatcher
     topics = titles[:LIBRARIAN_TOP_N]
+    excerpts = excerpts or ['']*len(topics)
+    evidence = [t+'\n'+e if e else t for t,e in zip(topics,excerpts)]
     local = config.provider == 'lmstudio' and (
         _roleplay_model(config.models[0]) or config.models[0].startswith('qwen'))
     if not topics:
@@ -4222,14 +4496,19 @@ def _conversation(config, packs, titles, common, saved=None):
     accepted = {}
     unavailable = set()
 
+    # 再試行時に別のモデルが応答する場合も、採用した記事ごとに記録。
+    batch_model = config.models[0] if local else ''
     def request_rows(indices):
+        nonlocal batch_model
         if local:
             return {}
         prompt = conversation_prompt([groups[i] for i in indices],
                                      {keys[i]:labels[keys[i]] for i in indices},
                                      common)
-        raw, _, err = ai.generate(config, prompt)
+        raw, batch_model, err = ai.generate(config, prompt)
         if err:
+            if request and ai.extra and config.provider == ai.extra.ID:
+                g.dialogue_error = err
             return None
         try:
             rows = json.loads(re.sub(r'^\x60{3}[a-z]*\n?', '', raw.strip(), flags=re.M))['rounds']
@@ -4237,42 +4516,96 @@ def _conversation(config, packs, titles, common, saved=None):
             return {}
         return rows if isinstance(rows,dict) else {}
 
-    def read_turn(i, row):
+    # 9Bでは返事だけが不成立なら、同じ記事の一言目を再利用する。
+    recommended = local and config.models[0] == LOCAL_DEFAULT
+    openings = {}
+
+    def rejection(text, key, p, i, turn):
+        if not key:
+            return '空欄・記号のみ'
+        limit = 60 if local and config.models[0].startswith('qwen') else 50
+        if len(text)>limit:
+            return f'{limit}字超過'
+        if '\n' in text:
+            return '改行'
+        if voice_conflict(text,packs):
+            return '一人称・名前'
+        if mismatched_speech(text,p,topics[i] if i<len(topics) else ''):
+            return '口調・設定・見出しとの不一致'
+        if key in used:
+            return '別の会話と重複'
+        if any(SequenceMatcher(None,key,x['key']).ratio()>=.78 for x in turn):
+            return '直前の発言と類似'
+        if local and re.search(r'[：「」()（）]',text):
+            return '括弧・コロン'
+        if local and excerpts[i] and _unspecified_cast(topics[i],excerpts[i]):
+            if re.search(r'主演|主役|[一-龥ァ-ヶー]役|を演じ',text) and not re.search(r'どんな役|何役|誰を演じ',text):
+                return '資料にない配役'
+        if local and any(n not in evidence[i] for n in re.findall(r'\d+',text)):
+            return '見出し・概要にない数字' if excerpts[i] else '見出しにない数字'
+
+    def read_turn(i, row, attempt):
         group = groups[i]
+        # 個人名、記事、生成文、接続先のエラー本文は記録しない。
+        def reject(reason):
+            if local:
+                applog.line(f'[local-dialogue] 記事={i+1} 司書={packs.index(p)+1} 発言={j+1} 試行={attempt+1} 不採用={reason}')
+
         if not local and not isinstance(row,dict):
             return None
         turn = []
         for j,p in enumerate(group):
             if local:
+                if j == 0 and i in openings and openings[i]['key'] not in used:
+                    turn.append(openings[i])
+                    continue
                 ai.report_progress('batches',i*len(group)+j,len(topics)*len(group))
-                system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n同じ図書館で働く同僚の司書との会話です。一言の本文だけを書きます。"
-                cue = ('直前の一言「'+turn[-1]['text']+'」を受けて、相手に自分らしく自然な返事を。'
-                       if turn else '見出しの言葉を一つ使って、気になる点を相手に問いかけて。')
-                if len(group)==1:
-                    system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n一人で読者に記事を紹介します。一言の本文だけを書きます。"
-                    cue = '見出しの言葉を一つ使って、気になることを自然に一言。'
-                question = '見出し：'+topics[i][:180]+'\n'+headline_cue(topics[i])+cue
+                face = None
                 if config.models[0].startswith('qwen'):
-                    schema = {'type':'object','properties':{'text':{'type':'string'}},
-                              'required':['text'],'additionalProperties':False}
-                    raw, _, err = ai.generate(config, system+'\n'+question, schema=schema)
+                    prompt,schema = local_turn_prompt(p,common,topics[i],turn[-1]['text'] if turn else '',len(group)==1,excerpts[i])
+                    if attempt:
+                        prompt += ' 短い一文で。' if attempt==1 else ' 自然な20字ほどの一言で。'
+                    raw, _, err = ai.generate(config, prompt, schema=schema)
                     if err:
                         unavailable.add(i)
-                        break
+                        return reject('生成エラー')
                     try:
-                        raw = json.loads(raw)['text']
+                        reply = json.loads(raw)
+                        raw = reply['text']
+                        face = reply.get('face')
                     except (ValueError,TypeError,KeyError):
-                        break
+                        return reject('JSON形式・本文欄')
                     if not isinstance(raw,str):
-                        break
+                        return reject('本文が文字列以外')
                 else:
+                    system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n同じ図書館で働く同僚の司書との会話です。一言の本文だけを書きます。"
+                    cue = ('直前の一言「'+turn[-1]['text']+'」を受けて、相手に自分らしく自然な返事を。'
+                           if turn else '見出しの言葉を一つ使って、気になる点を相手に問いかけて。')
+                    if len(group)==1:
+                        system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n一人で読者に記事を紹介します。一言の本文だけを書きます。"
+                        cue = '見出しの言葉を一つ使って、気になることを自然に一言。'
+                    question = '見出し：'+topics[i][:180]+'\n'+headline_cue(topics[i])+cue
                     raw, _, err = ai.generate(config, question, dialogue_system=system)
                 if err:
                     unavailable.add(i)
-                    break
+                    return reject('生成エラー')
                 if not isinstance(raw,str) or not raw:
-                    break
-                item = raw.strip().strip('「」') if turn else _roleplay_line(raw,p['name'],topics[i])
+                    return reject('本文なし')
+                if config.models[0].startswith('qwen'):
+                    text = _qwen_speech(raw, evidence[i])
+                    quoted = re.findall('『([^『』]+)』',text)
+                    if (re.search('[「」]',text) or text.count('『') != len(quoted) or text.count('』') != len(quoted)
+                            or any(w not in evidence[i] for w in quoted)):
+                        return reject('未確認の引用・括弧')
+                    item = text if turn else _roleplay_line(text,p['name'],evidence[i],qwen=True)
+                    if turn and item.startswith(turn[-1]['text']):
+                        return reject('直前の発言と類似')
+                    if item.count('『') != item.count('』'):
+                        return reject('引用の途中で切断')
+                    if text and not item:
+                        return reject('冒頭文と見出しの照合・整形')
+                else:
+                    item = raw.strip().strip('「」') if turn else _roleplay_line(raw,p['name'],topics[i])
             else:
                 item = row.get(p['id'])
             line = item.get('text') if isinstance(item,dict) else item
@@ -4284,21 +4617,22 @@ def _conversation(config, packs, titles, common, saved=None):
             key = re.sub(r'[\W_]+','',text)
             if not local and text == p['name']+('の感想' if j==0 else 'の返事と新しい視点'):
                 break
-            if (not key or len(text)>50 or '\n' in text or voice_conflict(text,packs)
-                    or mismatched_speech(text,p,topics[i] if i<len(topics) else '')
-                    or key in used or any(SequenceMatcher(None,key,x['key']).ratio()>=.78 for x in turn)
-                    or (local and (re.search(r'[：「」()（）]',text)
-                                   or any(n not in topics[i] for n in re.findall(r'\d+',text))))):
-                break
+            reason = rejection(text,key,p,i,turn)
+            if reason:
+                return reject(reason)
             entry = dict(text=text,key=key)
+            if local and face in speech_faces(p):
+                entry['face'] = face
             if isinstance(item,dict) and isinstance(item.get('face'),str) and item['face'] in p.get('faces',{}):
                 entry['face'] = item['face']
             turn.append(entry)
+            if recommended and j == 0:
+                openings[i] = entry
         if len(turn)==len(group):
             used.update(x.pop('key') for x in turn)
             return turn
 
-    # 生成済みの会話は維持。失敗した記事だけを一度まとめて再試行する。
+    # 生成済みの会話は維持。通信失敗は再試行しない。
     by_id = {p['id']:p for p in packs}
     for i, (order, lines) in (saved or {}).items():
         if i < len(keys) and len(order) == len(lines) and all(k in by_id for k in order):
@@ -4308,21 +4642,28 @@ def _conversation(config, packs, titles, common, saved=None):
     pending = [i for i in range(len(keys)) if i not in accepted]
     if all(i in accepted for i in range(len(topics))):
         pending = []  # 幕間の不足だけで追加のAI呼び出しをしない
-    for _ in range(2):
+    for attempt in range(3 if recommended else 2):
         if not pending:
             break
         rows = request_rows(pending)
         if rows is None:  # 認証・通信・利用制限など。サービスに連続送信しない。
             break
         for i in pending:
-            turn = read_turn(i,rows.get(keys[i]))
+            turn = read_turn(i,rows.get(keys[i]),attempt)
             if turn:
                 accepted[i] = turn
+                if turn_models is not None and i < len(topics):
+                    turn_models[i] = batch_model
         pending = [i for i in range(len(topics)) if i not in accepted and i not in unavailable]
         if not pending:
             break
+    if local:
+        missing = ','.join(str(i+1) for i in range(len(topics)) if i not in accepted)
+        applog.line(f'[local-dialogue] 記事数={len(topics)} 会話未成立={missing or "なし"}')
     if not accepted:
         return None
+    if not unavailable:
+        refine_local_faces(config, accepted, groups, saved or {}, len(topics))
     indices = sorted(accepted)
     return dict(cast=[p['id'] for p in packs],rounds=[accepted[i] for i in indices],
                 orders=[[p['id'] for p in groups[i]] for i in indices],
@@ -4380,20 +4721,24 @@ def prompt_info():
         title=title_prompt([dict(id=0,title=title)],hint),
         translation=body_prompt(title,body,hint),
         librarian=score_prompt([dict(id=0,title=title,source='〈配信元〉')],hint),
+        local_librarian=score_prompt([dict(id=0,title=title,source='〈配信元〉')],hint,True),
         dialogue=dialogue_prompt([person],[title],common),
-        qwen=qwen_voice(person,common)+'1本作成。'+QWEN_TOPIC+title,
+        qwen=local_turn_prompt(dict(person,faces={'joy':'','surprise':''}),common,title,'',False,'〈RSS概要がある場合のみ〉')[0],
         rp=rp_voice(person,common)+'\n'+RP_TOPIC+'「'+title+'」',
         plamo=ai.translation_messages('plamo',body), hy=ai.translation_messages('hy',body))
 
 
-def generate_librarian_dialogue(recs, config, packs=None, saved=None):
+def generate_librarian_dialogue(recs, config, packs=None, saved=None, turn_models=None):
     """人数にかかわらず記事番号・話者・発言を一緒に保存する。"""
     packs = shown_librarians() if packs is None else packs
     if not packs:
         return None
     titles = [(r.get('title') or '').strip() or '無題' for r in (recs or [])[:LIBRARIAN_TOP_N]]
     custom = (load_settings().get('librarian_prompt') or '').strip()
-    return _conversation(config, packs, titles, voice_prompt(config.hint, custom), saved)
+    excerpts = None
+    if config.provider=='lmstudio' and config.models[0].startswith('qwen'):
+        excerpts = [dialogue_excerpt(r) for r in recs[:LIBRARIAN_TOP_N]]
+    return _conversation(config, packs, titles, voice_prompt(config.hint, custom), saved, excerpts, turn_models)
 
 
 @app.get('/librarian-guide')
@@ -4470,6 +4815,7 @@ _recommend_lock = threading.Lock()
 
 def _pick_key(article):
     values = [article.get(k, '') for k in ('link','title','source')]
+    values.append(article.get('full_summary') or article.get('summary') or '')
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
 
@@ -4510,6 +4856,7 @@ def _recommend():
         if _pick_key(rec) in entries:
             entries[_pick_key(rec)].setdefault('seen', 1)
     model = previous.get('model')
+    pick_models = previous.get('pick_models', [model] if model else [])
     if redo:
         recs = previous.get('recommendations', [])
         if (not recs or body.get('links') != [r['link'] for r in recs]
@@ -4527,7 +4874,7 @@ def _recommend():
             if err:
                 return jsonify(success=False, error=err)
             for i, score in fresh.items():
-                entries[keys[missing[i]]]['score'] = score
+                entries[keys[missing[i]]].update(score=score, score_model=model)
         scores = {i:entries[k]['score'] for i,k in enumerate(keys) if 'score' in entries[k]}
         seen = {i:entries[k].get('seen', 0) for i,k in enumerate(keys)}
         picked = pick_articles(candidates, scores, seen)
@@ -4536,11 +4883,13 @@ def _recommend():
         recs = build_recommendations(candidates, picked, scores)
         scored = len(scores)
         memory['scorer'] = score_signature
+        pick_models = list(dict.fromkeys(entries[keys[i]].get('score_model', previous.get('model')) for i in picked))
 
     dialogue_config = ai_config(settings, 'dialogue_model')
     speakers = shown_librarians(settings)
     voice = dialogue_signature(speakers, settings)
     dialogue = {}
+    speech_models = []
     if dialogue_config and speakers:
         signature = [revision, voice, dialogue_config.provider, list(dialogue_config.models),
                      RP_DIALOGUE_VERSION, QWEN_DIALOGUE_VERSION]
@@ -4552,16 +4901,19 @@ def _recommend():
         saved = {} if redo else {i:e['turn'] for i,e in enumerate(rows) if 'turn' in e}
         saved.update({len(rows)+i:b for i,b in enumerate(memory['breaks']) if b})
         ai.report_progress('dialogue')
-        dialogue = generate_librarian_dialogue(recs, dialogue_config, speakers, saved) or {}
+        turn_models = {i:rows[i].get('turn_model') for i in saved if i < len(rows)}
+        dialogue = generate_librarian_dialogue(recs, dialogue_config, speakers, saved, turn_models) or {}
         slots = dialogue.get('slots', [])
         if redo and not set(range(len(rows))).issubset(slots):
-            return jsonify(success=False, error='セリフを作り直せなかったため、元の会話を残しました。')
+            return jsonify(success=False, error=g.get('dialogue_error') or 'セリフを作り直せなかったため、元の会話を残しました。')
         breaks = []
         for slot, order, lines in zip(slots, dialogue.get('orders', []), dialogue.get('rounds', [])):
             if slot < 0:
                 breaks.append([order, lines])
             else:
-                rows[slot]['turn'] = [order, lines]
+                rows[slot].update(turn=[order, lines], turn_model=turn_models.get(slot))
+                if turn_models.get(slot) not in speech_models:
+                    speech_models.append(turn_models.get(slot))
         memory['breaks'] = breaks
     elif redo:
         return jsonify(success=False, error='司書の表示とセリフ用のAI設定を確認してください。')
@@ -4577,6 +4929,8 @@ def _recommend():
         'scored_count': scored,
         'recommendations': recs,
         'dialogue': dialogue or {},
+        'pick_models': pick_models,
+        'speech_models': speech_models,
         'voice_revision': voice,
         'dialogue_version': RP_DIALOGUE_VERSION if dialogue_config and _roleplay_model(dialogue_config.models[0]) else QWEN_DIALOGUE_VERSION,
         'dialogue_model': feature_model(settings, 'dialogue_model'),
@@ -4584,6 +4938,9 @@ def _recommend():
         'model': model or '',
     }
     save_librarian_cache(dict(cache, _memory=memory))
+    # 通信エラーは今回だけ表示。保存した記事の次回表示には持ち越さない。
+    if g.get('dialogue_error'):
+        cache['dialogue_error'] = g.dialogue_error
     return jsonify({'success': True, **cache})
 
 @app.route('/api/librarian/cache', methods=['GET'])
@@ -4596,6 +4953,12 @@ def librarian_get_cache():
     settings = load_settings()
     data = dict(data)
     data.pop('_memory', None)
+    # 購読解除・記事の訂正後に、以前の候補を再び表示しない。
+    picks = data.get('recommendations', [])
+    if picks:
+        eligible = {_pick_key(a) for a in get_todays_articles()}
+        if any(_pick_key(r) not in eligible for r in picks if r.get('link')):
+            return jsonify(success=False)
     override = feature_model(settings, 'librarian_model')
     provider = route_provider(settings, override)
     if data.get('ai_revision','') != settings.get('ai_revision',''):
@@ -4832,13 +5195,11 @@ if __name__ == '__main__':
     applog.start_memory_logging(memory_log_counters)
     # バックグラウンドフラッシュスレッド
     threading.Thread(target=_history_flush_loop, daemon=True).start()
-    threading.Thread(target=_read_flush_loop, daemon=True).start()
     # 今あるお気に入りのサムネを別に取っておく（数秒後から1枚ずつ。失敗は次の起動でまた試す）
     fav_thumbs.start_backfill(lambda: _locked_load_bookmarks(), lambda link: load_thumb_cache().get(link, ''))
     # 終了時に確実にフラッシュ
     import atexit
     atexit.register(flush_history)
-    atexit.register(flush_read)
     atexit.register(flush_thumb_cache)
     atexit.register(polite.flush)   # ETag と robots.txt の覚え書きも保存する
 
@@ -4868,7 +5229,7 @@ if __name__ == '__main__':
         # ウィンドウを閉じたら確実にプロセスごと終了（ポート5959を握ったまま残るのを防ぐ）
         def _on_closed():
             try:
-                flush_history(); flush_read(); flush_thumb_cache(); polite.flush()
+                flush_history(); flush_thumb_cache(); polite.flush()
             except Exception:
                 pass
             os._exit(0)   # デーモンスレッドやソケットごと即終了
@@ -4885,7 +5246,7 @@ if __name__ == '__main__':
         os.makedirs(storage_path, exist_ok=True)
         webview.start(lambda: window_state.restore('Shiori'), storage_path=storage_path)
         # webview.start() が返ってきた（ウィンドウが閉じた）場合も保存して強制終了
-        flush_history(); flush_read(); flush_thumb_cache()
+        flush_history(); flush_thumb_cache()
         os._exit(0)
     except ImportError:
         # pywebview がない場合は従来通りブラウザで開く
