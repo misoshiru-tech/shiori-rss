@@ -67,11 +67,15 @@ def _from_images(folder):
     by_stem = {os.path.splitext(n)[0].casefold(): n for n in images}
     faces = {}
     for key, aliases in {
-        'idle': '通常 normal idle default',
+        'idle': '通常 normal idle default neutral',
         'joy': '喜び 笑顔 笑い joy smile happy',
         'anger': '怒り anger angry',
         'sadness': '悲しみ 泣き sadness sad',
         'surprise': '驚き びっくり surprise surprised',
+        'proud': '得意げ 得意気 得意顔 ドヤ顔 proud',
+        'excited': '大感激 大興奮 excited',
+        'wink': 'ウインク ウィンク wink',
+        'puzzled': 'きょとん キョトン puzzled',
         'working': '検索中 考え中 working',
         'done': '完了 done', 'empty': '該当なし empty', 'error': 'エラー error',
     }.items():

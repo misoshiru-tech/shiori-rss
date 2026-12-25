@@ -28,6 +28,10 @@ mark{border:1px solid var(--line);border-radius:7px;font-size:14px;padding:4px 8
 <g id="angry"><use href="#cat"/><use href="#eyes"/><path d="M22 39l19 8m18 0 19-8M41 70q9-7 18 0" fill="none" stroke="#52313a" stroke-width="4"/></g>
 <g id="sad"><use href="#cat"/><use href="#eyes"/><path d="M23 45l16-6m22 0 16 6M43 72q7-9 14 0" fill="none" stroke="#52313a" stroke-width="3"/><path d="M29 55v16m42-16v16" stroke="#74bfde" stroke-width="6"/></g>
 <g id="wow"><use href="#cat"/><circle cx="50" cy="70" r="7" fill="#52313a"/><use href="#eyes"/><path d="M44 13 39 2m16 12 5-11" stroke="#df8138" stroke-width="5"/></g>
+<g id="proud"><use href="#cat"/><path d="M22 49h18m20 0h18M43 66q8 10 16-3" stroke="#52313a" stroke-width="4" fill="none"/></g>
+<g id="excited"><use href="#cat"/><path fill="#f7ba37" stroke="#75482e" stroke-width="2" d="M32 39l4 9 9 3-9 4-4 9-4-9-9-4 9-3ZM68 39l4 9 9 3-9 4-4 9-4-9-9-4 9-3Z"/><path d="M42 65h16q-8 20-16 0" stroke="#52313a" stroke-width="3" fill="#ff998b"/></g>
+<g id="wink"><use href="#cat"/><ellipse cx="32" cy="51" rx="4" ry="6" fill="#52313a"/><path d="M60 54q8-13 16 0M41 65q9 11 18-2" fill="none" stroke="#52313a" stroke-width="4"/></g>
+<g id="puzzled"><use href="#cat"/><use href="#eyes"/><path d="M21 41l15-5m28 6h12" stroke="#52313a" stroke-width="3"/><circle cx="50" cy="69" r="4" stroke="#52313a" stroke-width="3" fill="none"/></g>
 </defs></svg>
 <header><div><small>栞　／　司書の追加方法</small><h1>画像1枚で、司書を雇おう</h1><p>ここでは三毛猫の「ミケ」を迎えます。<br>表情はあとから増やせます。</p></div><svg viewBox="0 0 100 100" role="img" aria-label="笑顔のミケ"><use href="#joy"/></svg></header>
 <section><h2><i>1</i>PCで「設定 → 司書」を開く</h2>
@@ -45,14 +49,20 @@ mark{border:1px solid var(--line);border-radius:7px;font-size:14px;padding:4px 8
 <p>会話を楽しむには「設定 → AI」で接続先を設定します。「設定 → 司書」で名前や口調を変えたら「司書の変更をまとめて保存」を押します。</p></section>
 <section><small>お好みで</small><h2>表情を増やす</h2>
 最初の絵を「通常」に改名し、同じフォルダに好きな表情だけ足して再読み込み。拡張子が見えない場合は「通常」などの名前だけを入力します。
-<p>表情のファイル名は「normal.png」（通常）や「happy.png」（喜び）など、英語でもOKです。</p>
+<p>ファイル名は日本語でも英語でもOK。下の例からどちらか一方を選べば、性格欄に表情の指示を書く必要はありません。</p>
 <figure aria-label="ミケのフォルダに入れる画像の例">
 <figcaption><svg viewBox="0 0 100 100"><use href="#normal"/></svg>通常.png</figcaption>
 <figcaption><svg viewBox="0 0 100 100"><use href="#joy"/></svg>喜び.png</figcaption>
 <figcaption><svg viewBox="0 0 100 100"><use href="#angry"/></svg>怒り.png</figcaption>
 <figcaption><svg viewBox="0 0 100 100"><use href="#sad"/></svg>悲しみ.png</figcaption>
 <figcaption><svg viewBox="0 0 100 100"><use href="#wow"/></svg>驚き.png</figcaption>
+<figcaption><svg viewBox="0 0 100 100"><use href="#proud"/></svg>得意げ.png</figcaption>
+<figcaption><svg viewBox="0 0 100 100"><use href="#excited"/></svg>大感激.png</figcaption>
+<figcaption><svg viewBox="0 0 100 100"><use href="#wink"/></svg>ウインク.png</figcaption>
+<figcaption><svg viewBox="0 0 100 100"><use href="#puzzled"/></svg>きょとん.png</figcaption>
 </figure>
+<details><summary>英語のファイル名と別の書き方</summary>
+<p>通常 normal.png（neutral.png も可）<br>喜び happy.png（joy.png も可）<br>怒り anger.png<br>悲しみ sadness.png<br>驚き surprise.png<br>得意げ proud.png<br>大感激 excited.png<br>ウインク wink.png（ウィンク.png も可）<br>きょとん puzzled.png</p></details>
 <p>設定で小さな顔を押すと大きく確認できます。会話を新しく作るとき、AIがセリフに合わせて表情を選びます。指定がないときは通常の絵です。モデルによっては表情が変わらないこともあります。</p></section>
 <details><summary>追加できない・見つからないとき</summary>
 <p>PCで Shiori.exe の隣の librarians を確認。画像はその直下ではなく、司書ごとのフォルダに入れます。既存の pack.json がある場合はそちらの指定が優先されます。</p>

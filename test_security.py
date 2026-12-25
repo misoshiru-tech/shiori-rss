@@ -351,6 +351,14 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(set(current['faces']), {'joy','anger','sadness','surprise'})
             self.assertEqual(app.librarians.image_file(root,key,'joy'), (str(folder),'喜び.webp','image/webp'))
             self.assertNotIn('_folder', app.librarians.public_info(current))
+            for jp,en in [('得意げ','proud'),('大感激','excited'),('ウインク','wink'),('きょとん','puzzled')]:
+                for filename in (jp+'.png', en.upper()+'.PNG'):
+                    image = folder/filename
+                    image.touch()
+                    self.assertEqual(app.librarians.load_packs(root)[0]['faces'][en],filename)
+                    image.unlink()
+            (folder/'通常.png').rename(folder/'neutral.png')
+            self.assertEqual(app.librarians.load_packs(root)[0]['image'],'neutral.png')
             (folder/'pack.json').write_text('{"name":"old","image":"ミケ.GIF"}', encoding='utf8')
             self.assertEqual(app.current_librarians()[0]['faces'], {})
             (folder/'pack.json').write_text('{', encoding='utf8')

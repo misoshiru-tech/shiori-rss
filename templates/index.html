@@ -7535,7 +7535,7 @@ async function reloadLibPacks(btn){
   }finally{btn.disabled=false;}
 }
 function facePicker(lib){
-  const labels={idle:'通常',joy:'喜び',anger:'怒り',sadness:'悲しみ',surprise:'驚き',working:'検索中',done:'完了',empty:'該当なし',error:'エラー'};
+  const labels={idle:'通常',joy:'喜び',anger:'怒り',sadness:'悲しみ',surprise:'驚き',proud:'得意げ',excited:'大感激',wink:'ウインク',puzzled:'きょとん',working:'検索中',done:'完了',empty:'該当なし',error:'エラー'};
   if(!lib.image_url||!Object.keys(lib.faces||{}).length)return '';
   const group=document.createElement('div');
   group.className='lib-faces';
@@ -8423,6 +8423,8 @@ function seekFilm(i){
     libConversation.index=pos;
     unlockLibBubbles();
     nextLibSpeech(true);
+    // 停止中の手送りでは同じ記事の返事も同一フレームに描く。
+    if(filmPaused && libConversation?.turns[pos+1]?.first===false)nextLibSpeech(true);
   }else{
     renderLive();
     aiEl('lib-live').textContent='この記事の会話はありません';
@@ -8471,7 +8473,7 @@ function renderLive(){
   seats.replaceChildren();
   for(const el of [live,seats])el.classList.toggle('front',front);
   live.classList.toggle('solo',_librarians.length===1);
-  const pair=front?liveSpeeches.slice(-1):liveSpeeches.slice().sort((a,b)=>a.side-b.side);
+  const pair=front&&!filmPaused?liveSpeeches.slice(-1):liveSpeeches.slice().sort((a,b)=>a.side-b.side);
   if(!front&&pair.length===1&&libConversation){
     const turn=libConversation.turns[libConversation.index];
     const next=libConversation.turns[libConversation.index+1];
@@ -8483,7 +8485,7 @@ function renderLive(){
     const frame=row.querySelector('.lib-frame');
     if(front)frame?.remove();
     else if(frame && pair.length===2)facePartner(frame,item.lib,!!item.side);
-    if(item===last&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if(!filmPaused&&item===last&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       row.animate([{opacity:.2,transform:'translateY(4px)'},{}],{duration:220});
     live.append(row);
     const line=row.querySelector('.lib-bubble-wrap > span');
@@ -8495,10 +8497,11 @@ function renderLive(){
     if(!front&&pair.some(s=>s.lib.id===lib.id))continue;
     const seat=document.createElement('button');
     seat.type='button';seat.className='lib-seat';seat.dataset.speaker=lib.id;
-    const active=last?.lib.id===lib.id;
+    const speaking=pair.find(s=>s.lib.id===lib.id);
+    const active=!!speaking;
     seat.classList.toggle('active',active);
     seat.style.setProperty('--lib-color',lib.color||'var(--accent)');
-    const face=active?last.face:'idle';
+    const face=speaking?.face||'idle';
     const photo=chatEntry(lib,'',face,false,front?'live':'seat').querySelector('.lib-frame');
     if(photo){
       const offset=_librarians.indexOf(lib)-(_librarians.length-1)/2;
