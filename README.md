@@ -6,11 +6,13 @@
 
 ダウンロードページの下のほうにある「Assets」を開き、**Shiori-1.0.1-Windows-x64.zip** をクリックして保存します。「Source code」と書かれたファイルは開発者向けです。
 
-<a href="https://github.com/misoshiru-tech/shiori-rss/releases/latest"><img src="docs/download.png" width="500" alt="配布ページの見本。Assets の中で赤丸を付けた Shiori-1.0.0-Windows-x64.zip を選びます。"></a>
+*下の画像はダウンロード画面の見本です。数字はバージョンによって変わります。*
+
+<a href="https://github.com/misoshiru-tech/shiori-rss/releases/latest"><img src="docs/download.png" width="500" alt="配布ページの見本。Assets の中で赤丸を付けた Shiori-1.0.1-Windows-x64.zip を選びます。"></a>
 
 ![光るきのこの記事を紹介するしおりとハカセ。中央に会話とおすすめ、右に選んだ記事のプレビュー](docs/librarians.png)
 
-*どれから読もうか迷ったら、司書の「しおり」と「ハカセ」が選んだ5件を、二人の会話と一緒に眺められます。画面例の記事・サイト・セリフは架空のものです。画面例の「再生成」は、現在は「別のおすすめを見る」に変わりました。*
+*どれから読もうか迷ったら、司書の「しおり」と「ハカセ」が選んだ5件を、二人の会話と一緒に眺められます。画面例の記事・サイト・セリフは架空のものです。*
 
 **AIは初期設定でオフです。** 新着のチェック、検索、お気に入り、記事の保存にはAIもAPIキーも必要ありません。上の画面のように司書におすすめを選んでもらうには、[AIの接続設定](#ai)が必要です。
 
