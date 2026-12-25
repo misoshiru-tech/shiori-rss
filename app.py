@@ -4465,9 +4465,76 @@ def reversed_roles(text, roles):
     return False
 
 
+def declared_ending(pack):
+    """明示された単一の口癖だけ。例文や複数候補、禁止の指示からは推測しない。"""
+    persona = pack.get('persona') or ''
+    found = re.findall(r'語尾(?:は|に|[：:])\s*(?:必ず)?[「『][〜～]?([ぁ-んァ-ヶー]{2,10})[」』]'
+                       r'(?=(?:です|にする|をつける|を付ける)?(?:[。！!\n]|$))', persona)
+    return found[0] if len(found)==1 and persona.count('語尾')==1 else ''
+
+
+def clean_local_line(text, evidence, ending):
+    # 引用や記事に実在する表記は書き換えない。曖昧なものは生成側に任せる。
+    parts = re.split(r'(「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*")',text)
+    for i in range(0,len(parts),2):
+        if re.search(r'[「」『』“”"]',parts[i]):
+            return text
+        for typo,fix in [('着용レビュー','着用レビュー'),('どう動かうる','どう動く')]:
+            if typo not in evidence:
+                parts[i] = parts[i].replace(typo,fix)
+    if ending and not ending.startswith(('です','ます','だ','である','なの')) and text not in evidence:
+        parts[-1] = re.sub(r'か([？?])\s*'+re.escape(ending)+r'$',r'か'+ending+r'\1',parts[-1])
+    return ''.join(parts)
+
+
+def local_line_issue(text, evidence, ending, other_endings, previous=''):
+    # 固有名詞・略語を一律に禁止しない。外国語の記事や引用にある表記を優先。
+    for word in re.findall(r'[가-힣]+|(?<![a-zA-Z0-9_])(?:rather than|but|that)(?![a-zA-Z0-9_])',text,re.I):
+        if word.casefold() not in evidence.casefold():
+            return '記事にない外国語'
+    if ending:
+        if re.search(r'[。！？!?]\s*'+re.escape(ending)+r'[。！？!?]*$',text):
+            return '不自然な語尾'
+    # 語尾指定のない話者にも伝染する。共有しやすい普通の文末は判定しない。
+    tail = text.rstrip('。！？!?…〜～♪')
+    if ending and tail.endswith(('かしら'+ending, 'だぜ'+ending, 'じゃのう'+ending)):
+        return '不自然な語尾'
+    styles = ('だわ','かしら','ですわ','だぞ','だぜ','じゃのう','じゃろう')
+    if ending and previous and not tail.endswith(ending):
+        for style in styles:
+            if tail.endswith(style) and previous.endswith(style) and style not in evidence:
+                return '別の話者の語尾'
+    for other in other_endings:
+        if not other or other == ending or other in evidence or not tail.endswith(other):
+            continue
+        if other in ('です','ます','ですね','だよ','だね','かな','なの'):
+            continue
+        if not ending and other in styles:
+            continue
+        if other == 'わん' and re.search(r'[思言使買合違構払笑会]わん$',tail):
+            continue
+        return '別の話者の語尾'
+
+
+def local_echo(first, reply):
+    """同じ問いを語尾だけ変えた返事と、長い発言の復唱を拾う。"""
+    if len(first)>=6 and reply.startswith(first) and (len(first)>=10 or len(first)>=len(reply)*.7):
+        return True
+    # 「って」→「ってのは」のような小さな挿入を挟んで丸ごと復唱する場合。
+    if len(first)>=14 and reply.startswith(first[:4]) and first[-10:] in reply[:len(first)+3]:
+        return True
+    def stem(key):
+        return re.sub(r'(?:なのかな|なんだろう|ですか|だよね|なの|かな|かしら|だね|だぜ|ですね|だわ|のう)$','',key)
+    core = stem(first)
+    answer = stem(reply)
+    return ((len(core)>=5 and core==answer) or (len(answer)>=9 and core.endswith(answer))
+            or (len(core)>=12 and answer.endswith(core[-12:])))
+
+
 def local_speech_issue(text, today):
     # 名詞の「予定だぜ」「時計だぜ」や説明の「なるんだぜ」は残す。
-    if re.search(r'(?:[るくぐむぶすつぬ]|思う|違う|言う|使う|しい|たい|ない|った|いた|した|です|ます)だぜ', text):
+    if re.search(r'(?:[るくぐむぶすつぬ]|思う|違う|言う|使う|しい|たい|ない|った|いた|した|です|ます)だぜ'
+                 r'|だなぜ|知りたいなさい|[！？!?]です[。！!]?$', re.sub('『[^』]*』','',text)):
         return '不自然な語尾'
     # 「同じ月でも発売日はまだ先」は成立する。月自体が未来という明言だけを扱う。
     for match in re.finditer(r'(?<![\d年月])(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月(?:って|は|なんて|まで)[、,！!？?\s…]*まだ(?:まだ)?(?:先|遠い)', text):
@@ -4572,8 +4639,9 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             return {}
         return rows if isinstance(rows,dict) else {}
 
-    # 9Bでは返事だけが不成立なら、同じ記事の一言目を再利用する。
+    # 個別生成ならモデルを問わず、同じ記事の採用済みの一言目を再利用する。
     recommended = local and config.models[0] == LOCAL_DEFAULT
+    endings = {p['id']:declared_ending(p) for p in packs} if local else {}
     openings = {}
     retry_hint = {}
     roles = [headline_roles(t) for t in topics] if local else []
@@ -4592,12 +4660,30 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             return '行為者と相手の逆転'
         if local and (issue := local_speech_issue(text, today)):
             return issue
+        if local:
+            if len(key)>=15 and key == re.sub(r'[\W_]+','',topics[i]):
+                return '見出しの復唱'
+            others = [endings[q['id']] for q in groups[i] if q['id'] != p['id']]
+            issue = local_line_issue(text,evidence[i],endings[p['id']],others,turn[-1]['key'] if turn else '')
+            if issue:
+                return issue
         if mismatched_speech(text,p,topics[i] if i<len(topics) else ''):
             return '口調・設定・見出しとの不一致'
         if key in used:
             return '別の会話と重複'
-        if any(SequenceMatcher(None,key,x['key']).ratio()>=.78 for x in turn):
-            return '直前の発言と類似'
+        for q,x in zip(groups[i],turn):
+            if SequenceMatcher(None,key,x['key']).ratio()>=.78:
+                return '直前の発言と類似'
+            if local:
+                first = x['key'].removesuffix(endings[q['id']])
+                reply = key.removesuffix(endings[p['id']])
+                if text.startswith(x['text']) or local_echo(first,reply):
+                    return '直前の発言と類似'
+                # 引用部分だけ差し替えて、同じ質問を繰り返す場合。
+                if text.startswith('『') and x['text'].startswith('『'):
+                    rest = text.partition('』')[2]
+                    if len(rest)>=7 and rest == x['text'].partition('』')[2]:
+                        return '直前の発言と類似'
         if local and re.search(r'[：「」()（）]',text):
             return '括弧・コロン'
         if local and excerpts[i] and _unspecified_cast(topics[i],excerpts[i]):
@@ -4627,12 +4713,18 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                     actor, target, verb = roles[i]
                     hint += f' 見出しの関係：{verb}する側＝{actor}、受ける側＝{target}。'
                 face = None
+                previous = turn[-1]['text'] if turn else ''
+                if previous and attempt:
+                    # 再試行の入力だけ口癖を外す。表示・保存する元の一言はそのまま。
+                    tag = endings[group[j-1]['id']]
+                    if tag and local_line_issue(previous,evidence[i],endings[p['id']],[tag]) == '別の話者の語尾':
+                        previous = re.sub(re.escape(tag)+r'(?=[。！？!?…〜～♪]*$)','',previous)
                 if config.models[0].startswith('qwen'):
                     topic, excerpt = topics[i], excerpts[i]
                     # 長い引用を繰り返す場合は、再試行だけ行為と相手に絞る。
                     if attempt and roles[i] and topic.endswith('」') and verb+'「' in topic:
                         topic, excerpt = topic.split(verb+'「',1)[0]+verb, ''
-                    prompt,schema = local_turn_prompt(p,common+hint,topic,turn[-1]['text'] if turn else '',len(group)==1,excerpt)
+                    prompt,schema = local_turn_prompt(p,common+hint,topic,previous,len(group)==1,excerpt)
                     if attempt:
                         prompt += ' 短い一文で。' if attempt==1 else ' 自然な20字ほどの一言で。'
                     raw, _, err = ai.generate(config, prompt + retry_hint.get((i,j),''), schema=schema)
@@ -4649,7 +4741,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                         return reject('本文が文字列以外')
                 else:
                     system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n同じ図書館で働く同僚の司書との会話です。一言の本文だけを書きます。"
-                    cue = ('直前の一言「'+turn[-1]['text']+'」を受けて、相手に自分らしく自然な返事を。'
+                    cue = ('直前の一言「'+previous+'」を受けて、相手に自分らしく自然な返事を。'
                            if turn else '見出しの言葉を一つ使って、気になる点を相手に問いかけて。')
                     if len(group)==1:
                         system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n一人で読者に記事を紹介します。一言の本文だけを書きます。"
@@ -4661,6 +4753,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                     return reject('生成エラー')
                 if not isinstance(raw,str) or not raw:
                     return reject('本文なし')
+                raw = clean_local_line(raw,evidence[i],endings[p['id']])
                 if config.models[0].startswith('qwen'):
                     text = _qwen_speech(raw, evidence[i])
                     quoted = re.findall('『([^『』]+)』',text)
@@ -4669,8 +4762,6 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                         retry_hint[i,j] = ' 引用を離れて、かぎ括弧のない自分の言葉だけで話します。'
                         return reject('未確認の引用・括弧')
                     item = text if turn else _roleplay_line(text,p['name'],evidence[i],qwen=True)
-                    if turn and item.startswith(turn[-1]['text']):
-                        return reject('直前の発言と類似')
                     if item.count('『') != item.count('』'):
                         return reject('引用の途中で切断')
                     if text and not item:
@@ -4682,7 +4773,8 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             line = item.get('text') if isinstance(item,dict) else item
             text = clean_html(line).strip() if isinstance(line,str) else ''
             # 生成時に句読点の後へ混入する単独の小文字トークンを除く。
-            text = re.sub(r'([。！？!?])\s*[a-z]{3,}$',r'\1',text)
+            text = re.sub(r'([。！？!?])\s*([a-z]{3,})$',
+                          lambda m:m[0] if local and m[2] in evidence[i] else m[1],text)
             if librarians.voice_style(p)=='casual':
                 text = re.sub(r'んだぜ[？?]','んだ？',text)
             key = re.sub(r'[\W_]+','',text)
@@ -4690,8 +4782,14 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                 break
             reason = rejection(text,key,p,i,turn)
             if reason:
-                if reason == '直前の発言と類似':
-                    retry_hint[i,j] = ' 相手の言葉は省き、自分が記事で確かめたいことを話します。'
+                if reason in ('直前の発言と類似','見出しの復唱'):
+                    retry_hint[i,j] = ' 相手の問いに、記事から分かることか新しい着眼点を一つ返します。'
+                elif reason == '記事にない外国語':
+                    retry_hint[i,j] = ' 記事中の固有名詞はそのまま、ほかは自然な日本語で話します。'
+                elif reason == '別の話者の語尾':
+                    own = endings[p['id']]
+                    retry_hint[i,j] = (f' 自分の口調で、文末に「{own}」を自然につなげます。'
+                                       if own else ' 自分の性格に合う自然な言葉で返します。')
                 elif reason == '行為者と相手の逆転':
                     retry_hint[i,j] = ' 今回は行為を受けた側の今後の対応について質問します。'
                 elif reason == '不自然な語尾':
@@ -4705,7 +4803,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             if isinstance(item,dict) and isinstance(item.get('face'),str) and item['face'] in p.get('faces',{}):
                 entry['face'] = item['face']
             turn.append(entry)
-            if recommended and j == 0:
+            if local and j == 0:
                 openings[i] = entry
         if len(turn)==len(group):
             used.update(x.pop('key') for x in turn)

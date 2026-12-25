@@ -936,6 +936,61 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual([x['text'] for x in out['rounds'][0]],[lines[0],lines[2]])
         self.assertIn('疑問形に言い換え',gen.call_args_list[-1].args[1])
 
+    def test_local_proofreading_custom_voices(self):
+        app = self._storage()
+        self.assertEqual(app.declared_ending(dict(persona='語尾は必ず「ぽよ」。')), 'ぽよ')
+        for persona in ('','元気な口調。例「行くぽよ」','語尾は「ぽよ」を使わない。','語尾は「ぽよ」「ぴよ」。'):
+            self.assertEqual(app.declared_ending(dict(persona=persona)), '')
+        self.assertEqual(app.clean_local_line('『時計』の着용レビューか？ぽよ','','ぽよ'),
+                         '『時計』の着用レビューかぽよ？')
+        self.assertEqual(app.clean_local_line('どう動かうるの？','',''),'どう動くの？')
+        self.assertEqual(app.clean_local_line('本当か？です','','です'),'本当か？です')
+        for line in ('『着용レビュー』','「どう動かうる」って？','正解か？ぽよ'):
+            self.assertEqual(app.clean_local_line(line,'',''),line)
+        self.assertEqual(app.clean_local_line('着용レビュー','着용レビュー',''),'着용レビュー')
+        for line in ('기차の話','AとB rather than C','THATも気になる','でも…but本当？'):
+            self.assertTrue(app.local_line_issue(line,'','',[]))
+            self.assertIsNone(app.local_line_issue(line,line,'',[]))
+        for line in ('USBとBluetoothで遊ぶ？','Butterflyという名前'):
+            self.assertIsNone(app.local_line_issue(line,'','',['ぴよ']))
+        self.assertTrue(app.local_line_issue('面白そうにゃん！','','',['にゃん']))
+        self.assertIsNone(app.local_line_issue('面白そうにゃん！','','にゃん',['にゃん']))
+        self.assertIsNone(app.local_line_issue('そうは思わん。','','',['わん']))
+        self.assertTrue(app.local_line_issue('変わるのかしらわん！','','わん',[]))
+        self.assertTrue(app.local_line_issue('気持ち次第かしら？','','わん',[],'離婚したのかしら'))
+        self.assertIsNone(app.local_line_issue('気持ち次第かしら？','','',[],'離婚したのかしら'))
+        self.assertIsNone(app.local_line_issue('変わるのかしらわん！','','かしらわん',[]))
+        self.assertIsNone(app.local_line_issue('楽しみです。','','',['です']))
+        self.assertIsNone(app.local_line_issue('新作はねこにゃん！','ねこにゃん','',['にゃん']))
+        self.assertTrue(app.local_line_issue('試すぴよ！','','ぽよ',['ぴよ']))
+        self.assertTrue(app.local_line_issue('試す？ぽよ','','ぽよ',[]))
+        self.assertTrue(app.local_echo('空飛ぶ図書館なの','空飛ぶ図書館ですか'))
+        self.assertTrue(app.local_echo('家族とコミュニケーションって個室を作らなかった理由がそれだったの','個室を作らなかった理由がそれだったの'))
+        self.assertFalse(app.local_echo('個室を作らなかった理由がそれだったの','それだったの'))
+        self.assertTrue(app.local_echo('背中の動きにも追従するって本当にそれだけ柔軟に動くの','パネルって本当にそれだけ柔軟に動くの'))
+        self.assertTrue(app.local_echo('踏ん張るって尻で体を支えるってことか','踏ん張るってのは尻で体を支えるってことかでもどんな動きなの'))
+        self.assertFalse(app.local_echo('個室を作らなかった理由がそれだったの','家族の時間を大切にしたかったのかな'))
+        self.assertFalse(app.local_echo('空飛ぶ図書館なの','空飛ぶ図書館の開館日を知りたい'))
+
+    def test_local_retry_only_bad_reply_for_new_packs(self):
+        app = self._storage()
+        packs = [dict(id=n,name=n,persona='語尾は必ず「'+e+'」。')
+                 for n,e in [('風','ぽよ'),('森','ぴよ')]]
+        for model in ('qwen4-test','custom-rp'):
+            cfg = app.ai.Config('lmstudio',[model])
+            for bad in ('これはbut面白いぴよ。','とても楽しみぽよ。','空飛ぶ図書館ぴよ！','注目だなぜ。','楽しみぽよ！'):
+                packs[1]['persona'] = '' if bad=='楽しみぽよ！' else '語尾は必ず「ぴよ」。'
+                lines = ['空飛ぶ図書館ぽよ？',bad,'本をどう運ぶぴよ？' if packs[1]['persona'] else '本はどう運ぶの？']
+                answers = [(app.json.dumps(dict(text=t)) if model.startswith('qwen') else t,model,None)
+                           for t in lines]
+                with mock.patch.object(app,'conversation_groups',return_value=[packs]), \
+                     mock.patch.object(app.ai,'generate',side_effect=answers) as gen:
+                    out=app._conversation(cfg,packs,['空飛ぶ図書館'],'')
+                self.assertEqual(gen.call_count,3)
+                self.assertIn(lines[0],gen.call_args_list[1].args[1])
+                self.assertIn('空飛ぶ図書館？',gen.call_args_list[-1].args[1])
+                self.assertEqual([x['text'] for x in out['rounds'][0]],[lines[0],lines[-1]])
+
     def test_local_conversation(self):
         app = self._storage()
         packs = [dict(id=n,name=n,persona='丁寧') for n in ('春','秋')]
