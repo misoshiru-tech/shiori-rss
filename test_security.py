@@ -900,6 +900,42 @@ class SecurityTests(unittest.TestCase):
             self.assertIsNone(app.generate_librarian_dialogue(recs,cfg,packs))
             gen.assert_called_once()
 
+    def test_local_headline_roles(self):
+        app = self._storage()
+        title = '星空庁、星見社の星図アプリが無許可での配信に当たると同社側に指摘'
+        roles = app.headline_roles(title)
+        self.assertEqual(roles,('星空庁','星見社','指摘'))
+        for line in ('星見社 側が正式に指摘したんだな？','星見社が星空庁に指摘したの？'):
+            self.assertTrue(app.reversed_roles(line,roles))
+        for line in ('星空庁が星見社に指摘したの？','星見社は指摘されたね。','星見社側が指摘を受けたの？'):
+            self.assertFalse(app.reversed_roles(line,roles))
+        self.assertTrue(app.reversed_roles('会社が提訴したの？',app.headline_roles('政府が会社を提訴')))
+        for title2 in ('会社が政府に提訴された','政府が会社に警告された','政府が会社を提訴か','「政府が会社を提訴」と発言'):
+            self.assertIsNone(app.headline_roles(title2))
+        cfg = app.ai.Config('lmstudio',[app.LOCAL_DEFAULT])
+        lines = ['星図アプリの無許可って？','星見社 側が正式に指摘したんだな？','星見社はどう対応するんだろう？']
+        with mock.patch.object(app.ai,'generate',side_effect=[(app.json.dumps(dict(text=t)),'',None) for t in lines]) as gen:
+            out = app._conversation(cfg,[dict(id=n,name=n) for n in ('春','秋')],[title],'')
+        self.assertEqual([x['text'] for x in out['rounds'][0]],[lines[0],lines[2]])
+        self.assertIn('指摘する側＝星空庁',gen.call_args_list[1].args[1])
+
+    def test_local_speech_calendar_and_endings(self):
+        app = self._storage()
+        today = app.datetime(2026,12,24).date()
+        for line in ('嫌になるだぜ。','楽しいだぜ！','2026 年 12 月って、まだ先だわ。','12月はまだ先'):
+            self.assertTrue(app.local_speech_issue(line,today),line)
+        for line in ('楽しみだぜ','そうだぜ','気になるんだぜ','12月28日はまだ先','来年の12月はまだ先','2027年12月ってまだ先'):
+            self.assertIsNone(app.local_speech_issue(line,today),line)
+        hint = app.local_speech_hint({},today,'2026-12-10 08:00')
+        self.assertIn('2026年12月24日',hint)
+        self.assertIn('2026-12-10',hint)
+        cfg = app.ai.Config('lmstudio',[app.LOCAL_DEFAULT])
+        lines = ['猫の家って広いの？','猫の家が気になるだぜ。','猫の家で遊べるのかな？']
+        with mock.patch.object(app.ai,'generate',side_effect=[(app.json.dumps(dict(text=t)),'',None) for t in lines]) as gen:
+            out = app._conversation(cfg,[dict(id=n,name=n) for n in ('春','秋')],['猫の家'],'')
+        self.assertEqual([x['text'] for x in out['rounds'][0]],[lines[0],lines[2]])
+        self.assertIn('疑問形に言い換え',gen.call_args_list[-1].args[1])
+
     def test_local_conversation(self):
         app = self._storage()
         packs = [dict(id=n,name=n,persona='丁寧') for n in ('春','秋')]

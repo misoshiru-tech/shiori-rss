@@ -4310,7 +4310,7 @@ def dialogue_signature(packs,settings):
               [(p['id'],p['name'],p.get('persona')) for p in packs]]
     route = feature_model(settings, 'dialogue_model')
     if route_provider(settings,route)=='lmstudio' and (route or settings.get('lmstudio_model','')).startswith('qwen'):
-        values.extend(['qwen-face-1', [speech_faces(p) for p in packs]])
+        values.extend(['qwen-speech-3', [speech_faces(p) for p in packs]])
     return hashlib.sha256(json.dumps(values,ensure_ascii=False).encode()).hexdigest()
 
 
@@ -4434,6 +4434,61 @@ def _unspecified_cast(title, excerpt):
     return re.search(r'キャスト|出演',title) and not re.search(r'役[はをに：]|を演じ|主演',title+excerpt)
 
 
+def headline_roles(title):
+    """能動形の短い見出しだけ補助する。引用や受け身、複数の主体は推測しない。"""
+    name = r'[一-龥ァ-ヶーA-Za-z0-9・]{2,24}'
+    match = re.match(fr'({name}(?:と{name})?)[が、](.{{1,120}}?)(?:を(提訴|告訴)|に(指摘|要請|警告|勧告|通知))(?=$|[、。！「　 ]|した)', title)
+    if not match:
+        return None
+    actor, obj, lawsuit, action = match.groups()
+    if re.fullmatch(fr'({name})の[^、。「」]+と同社(?:側)?', obj):
+        obj = obj.split('の',1)[0]
+    elif re.fullmatch(fr'『?{name}』?(?:と{name})?', obj):
+        obj = obj.replace('『','').replace('』','')
+    elif action and re.fullmatch(r'[^、が。「」]+しているサイト', obj):
+        obj = 'サイト'
+    else:
+        return None
+    return actor, obj, lawsuit or action
+
+
+def reversed_roles(text, roles):
+    if not roles:
+        return False
+    actor, target, verb = roles
+    line = re.sub(r'[\s『』]', '', text)
+    # 「指摘された」「指摘を受けた」は相手側が主語でも自然。
+    for name in target.split('と'):
+        if re.search(re.escape(name)+r'(?:側)?(?:が|は)(?:正式に|逆に|直接|先に)?'+
+                     '(?:'+re.escape(actor)+r'(?:に|を))?'+verb+r'(?:し[たて]|する|してる|だ|[。！？!?]|$)', line):
+            return True
+    return False
+
+
+def local_speech_issue(text, today):
+    # 名詞の「予定だぜ」「時計だぜ」や説明の「なるんだぜ」は残す。
+    if re.search(r'(?:[るくぐむぶすつぬ]|思う|違う|言う|使う|しい|たい|ない|った|いた|した|です|ます)だぜ', text):
+        return '不自然な語尾'
+    # 「同じ月でも発売日はまだ先」は成立する。月自体が未来という明言だけを扱う。
+    for match in re.finditer(r'(?<![\d年月])(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月(?:って|は|なんて|まで)[、,！!？?\s…]*まだ(?:まだ)?(?:先|遠い)', text):
+        year, month = match.groups()
+        if year and (int(year), int(month)) <= (today.year, today.month):
+            return '年月の前後関係'
+        if not year and int(month) == today.month and not re.search('来年|翌年|再来年', text):
+            return '年月の前後関係'
+
+
+def local_speech_hint(pack, today, published):
+    hint = f'\n会話する今日は{today.year}年{today.month}月{today.day}日。'
+    date = re.match(r'\d{4}-\d{2}-\d{2}', str(published or ''))
+    if date:
+        hint += '記事の掲載日は'+date[0]+'。'
+    hint += '掲載日と出来事の日は別。記事の「今日」「今週」は記事内の基準です。自分の言葉では「その日」「その週」とし、時期が曖昧なら内容に注目します。'
+    if librarians.voice_style(pack)=='casual':
+        hint += ' 名詞なら「楽しみだぜ」、動詞なら「気になるぜ」「驚いたな」、問いなら「どうなるんだ？」のように自然に結びます。'
+    return hint
+
+
 def local_turn_prompt(pack, common, title, previous, solo, excerpt=''):
     # この発言者の画像の種類だけを渡す。ファイル名・画像は送らない。
     system = f"あなたは司書の{pack['name']}。{pack.get('persona') or ''}\n{common}"
@@ -4469,7 +4524,8 @@ def local_turn_prompt(pack, common, title, previous, solo, excerpt=''):
     return system+'\n見出し：'+material+'\n'+headline_cue(topic)+cue, schema
 
 
-def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn_models=None):
+def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn_models=None, published=None):
+    today = datetime.now().date()
     """表示順に会話を保存する。ローカルの小型モデルには同じ話題の直前の一言だけを渡す。"""
     from difflib import SequenceMatcher
     topics = titles[:LIBRARIAN_TOP_N]
@@ -4519,6 +4575,8 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
     # 9Bでは返事だけが不成立なら、同じ記事の一言目を再利用する。
     recommended = local and config.models[0] == LOCAL_DEFAULT
     openings = {}
+    retry_hint = {}
+    roles = [headline_roles(t) for t in topics] if local else []
 
     def rejection(text, key, p, i, turn):
         if not key:
@@ -4530,6 +4588,10 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             return '改行'
         if voice_conflict(text,packs):
             return '一人称・名前'
+        if local and reversed_roles(text, roles[i]):
+            return '行為者と相手の逆転'
+        if local and (issue := local_speech_issue(text, today)):
+            return issue
         if mismatched_speech(text,p,topics[i] if i<len(topics) else ''):
             return '口調・設定・見出しとの不一致'
         if key in used:
@@ -4560,12 +4622,20 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                     turn.append(openings[i])
                     continue
                 ai.report_progress('batches',i*len(group)+j,len(topics)*len(group))
+                hint = local_speech_hint(p, today, published[i] if published else '')
+                if roles[i]:
+                    actor, target, verb = roles[i]
+                    hint += f' 見出しの関係：{verb}する側＝{actor}、受ける側＝{target}。'
                 face = None
                 if config.models[0].startswith('qwen'):
-                    prompt,schema = local_turn_prompt(p,common,topics[i],turn[-1]['text'] if turn else '',len(group)==1,excerpts[i])
+                    topic, excerpt = topics[i], excerpts[i]
+                    # 長い引用を繰り返す場合は、再試行だけ行為と相手に絞る。
+                    if attempt and roles[i] and topic.endswith('」') and verb+'「' in topic:
+                        topic, excerpt = topic.split(verb+'「',1)[0]+verb, ''
+                    prompt,schema = local_turn_prompt(p,common+hint,topic,turn[-1]['text'] if turn else '',len(group)==1,excerpt)
                     if attempt:
                         prompt += ' 短い一文で。' if attempt==1 else ' 自然な20字ほどの一言で。'
-                    raw, _, err = ai.generate(config, prompt, schema=schema)
+                    raw, _, err = ai.generate(config, prompt + retry_hint.get((i,j),''), schema=schema)
                     if err:
                         unavailable.add(i)
                         return reject('生成エラー')
@@ -4585,7 +4655,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                         system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n一人で読者に記事を紹介します。一言の本文だけを書きます。"
                         cue = '見出しの言葉を一つ使って、気になることを自然に一言。'
                     question = '見出し：'+topics[i][:180]+'\n'+headline_cue(topics[i])+cue
-                    raw, _, err = ai.generate(config, question, dialogue_system=system)
+                    raw, _, err = ai.generate(config, question, dialogue_system=system+hint+retry_hint.get((i,j),''))
                 if err:
                     unavailable.add(i)
                     return reject('生成エラー')
@@ -4596,6 +4666,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                     quoted = re.findall('『([^『』]+)』',text)
                     if (re.search('[「」]',text) or text.count('『') != len(quoted) or text.count('』') != len(quoted)
                             or any(w not in evidence[i] for w in quoted)):
+                        retry_hint[i,j] = ' 引用を離れて、かぎ括弧のない自分の言葉だけで話します。'
                         return reject('未確認の引用・括弧')
                     item = text if turn else _roleplay_line(text,p['name'],evidence[i],qwen=True)
                     if turn and item.startswith(turn[-1]['text']):
@@ -4619,6 +4690,14 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                 break
             reason = rejection(text,key,p,i,turn)
             if reason:
+                if reason == '直前の発言と類似':
+                    retry_hint[i,j] = ' 相手の言葉は省き、自分が記事で確かめたいことを話します。'
+                elif reason == '行為者と相手の逆転':
+                    retry_hint[i,j] = ' 今回は行為を受けた側の今後の対応について質問します。'
+                elif reason == '不自然な語尾':
+                    retry_hint[i,j] = ' 今回は短い疑問形に言い換えます。'
+                elif reason == '年月の前後関係':
+                    retry_hint[i,j] = ' 今回は時期の話を離れて内容を一つ取り上げます。'
                 return reject(reason)
             entry = dict(text=text,key=key)
             if local and face in speech_faces(p):
@@ -4738,7 +4817,8 @@ def generate_librarian_dialogue(recs, config, packs=None, saved=None, turn_model
     excerpts = None
     if config.provider=='lmstudio' and config.models[0].startswith('qwen'):
         excerpts = [dialogue_excerpt(r) for r in recs[:LIBRARIAN_TOP_N]]
-    return _conversation(config, packs, titles, voice_prompt(config.hint, custom), saved, excerpts, turn_models)
+    return _conversation(config, packs, titles, voice_prompt(config.hint, custom), saved, excerpts, turn_models,
+                         published=[r.get('date') for r in (recs or [])[:len(titles)]])
 
 
 @app.get('/librarian-guide')
