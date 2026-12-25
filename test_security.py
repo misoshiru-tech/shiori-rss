@@ -360,7 +360,10 @@ class SecurityTests(unittest.TestCase):
             (folder/'通常.png').rename(folder/'neutral.png')
             self.assertEqual(app.librarians.load_packs(root)[0]['image'],'neutral.png')
             (folder/'pack.json').write_text('{"name":"old","image":"ミケ.GIF"}', encoding='utf8')
-            self.assertEqual(app.current_librarians()[0]['faces'], {})
+            (folder/'proud.png').touch()
+            self.assertEqual(app.current_librarians()[0]['faces']['proud'], 'proud.png')
+            (folder/'pack.json').write_text('{"image":"ミケ.GIF","faces":{"proud":"喜び.webp"}}', encoding='utf8')
+            self.assertEqual(app.current_librarians()[0]['faces']['proud'], '喜び.webp')
             (folder/'pack.json').write_text('{', encoding='utf8')
             self.assertEqual(app.current_librarians(), [])
 

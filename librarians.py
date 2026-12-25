@@ -60,7 +60,7 @@ def _image(folder, name):
             and os.path.isfile(path) and not linked(path))
 
 
-def _from_images(folder):
+def _from_images(folder, main=None):
     images = [n for n in sorted(os.listdir(folder)) if _image(folder, n)]
     if not images:
         return None
@@ -83,7 +83,8 @@ def _from_images(folder):
             if alias in by_stem:
                 faces[key] = by_stem[alias]
                 break
-    main = (faces.pop('idle', None) or by_stem.get(os.path.basename(folder).casefold())
+    idle = faces.pop('idle', None)
+    main = (main or idle or by_stem.get(os.path.basename(folder).casefold())
             or next((n for n in images if n not in faces.values()), images[0]))
     return {'image': main, 'faces': {k:v for k,v in faces.items() if v != main}}
 
@@ -160,6 +161,14 @@ def load_packs(base_dir, name_overrides=None, log=None, persona_overrides=None, 
             if log:
                 log(f'[librarians] skip {pack_id}: {e}')
             continue
+        image = _find_image(folder, data.get('image'))
+        faces = _clean_faces(folder, data.get('faces'))
+        if image and os.path.exists(path):
+            # 既存の配役・状態画像を維持し、足りない感情だけをファイル名から補う。
+            detected = _from_images(folder, image) or {}
+            for key, filename in detected.get('faces', {}).items():
+                if key not in LINE_KINDS and len(faces) < 20:
+                    faces.setdefault(key, filename)
         default_name = str(data.get('name') or label).strip()[:NAME_MAX] or pack_id
         name = str(overrides.get(pack_id) or '').strip()[:NAME_MAX] or default_name
         color = data.get('color') if isinstance(data.get('color'), str) and COLOR_RE.fullmatch(data.get('color')) else ''
@@ -175,10 +184,10 @@ def load_packs(base_dir, name_overrides=None, log=None, persona_overrides=None, 
             'name': name,
             'default_name': default_name,
             'order': order,
-            'image': _find_image(folder, data.get('image')),
+            'image': image,
             'color': color,
             'working_anim': 'spin' if data.get('working_anim') == 'spin' else '',
-            'faces': _clean_faces(folder, data.get('faces')),
+            'faces': faces,
             'default_persona': str(data.get('persona') or '').strip()[:PERSONA_MAX],
             'persona': (str(p_overrides.get(pack_id) or '').strip()[:PERSONA_MAX]
                         or str(data.get('persona') or '').strip()[:PERSONA_MAX]),

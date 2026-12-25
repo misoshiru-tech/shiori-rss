@@ -5,7 +5,7 @@
   "color": "#e8772e",
   "faces": {
     "idle": "neutral.png",
-    "working": "amusement.png",
+    "working": "working.png",
     "done": "joy.png",
     "empty": "sadness.png",
     "error": "anger.png",

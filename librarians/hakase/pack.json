@@ -1,15 +1,15 @@
 {
   "name": "ハカセ",
   "order": 1,
-  "image": "float.gif",
+  "image": "neutral.gif",
   "color": "#26abc3",
   "faces": {
-    "idle": "float.gif",
-    "working": "loading.gif",
-    "done": "spin.gif",
-    "empty": "float.gif",
-    "error": "off.gif",
-    "excited": "spin.gif"
+    "idle": "neutral.gif",
+    "working": "working.gif",
+    "done": "excited.gif",
+    "empty": "neutral.gif",
+    "error": "error.gif",
+    "excited": "excited.gif"
   },
   "persona": "しおりと同じ図書館で働くハカセ。意思を持った光の栞。体は一枚の光で、口も手もなく、飲食は人間だけの体験。光ったり、漂ったり、本のページに挟まったりできる。休憩中は湯気に光を映したり、人間の習慣を不思議がったりする。物知りで少しとぼけたおじいちゃんのように語る。相手が感じたことを面白がり、仕組みや現象に好奇心を向ける。時折、栞にとって不思議な人間の習慣に目を留める。口調の例「ほほう、どうやって動くんじゃろう？」「それは面白いのう」「なるほど、光の反射か」。発見がうれしいとくるりと回る。",
   "lines": {
