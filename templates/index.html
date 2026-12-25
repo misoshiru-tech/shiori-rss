@@ -2773,7 +2773,7 @@
         </div>
         <div id="connection-panel" class="ai-only">
         <div class="st-head ai-only" id="ai-base-title">接続先</div>
-        <details class="st-card ai-only" id="ai-base" ontoggle="if(this.open)autoCatalog()" open>
+        <details class="st-card ai-only" id="ai-base" open>
           <summary id="ai-base-summary"></summary>
           <div class="st-row ai-only">
             <label for="ai-provider" class="st-label">接続設定</label>
@@ -7241,6 +7241,7 @@ function pickCatalogModel(id){
 function catalogDraft(p){
   return !!aiEl('connection-api-key').value || (customAi(p)&&aiEl('ai-url').value.trim()!==(aiSaved[p+'_url']||''));
 }
+aiEl('ai-base').addEventListener('toggle',e=>{if(e.currentTarget.open)autoCatalog()});
 function autoCatalog(){
   const p=catalogProvider();
   if(!aiEnabled||!aiSaved.ai_local_settings||!savedCatalogs().includes(p)||catalogDraft(p)||
