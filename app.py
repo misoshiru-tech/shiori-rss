@@ -4306,7 +4306,7 @@ def conversation_groups(packs, count):
 
 def dialogue_signature(packs,settings):
     # 古い話し方で生成したセリフだけを失効させ、記事と採点は残す。
-    values = ['voice-3', settings.get('librarian_prompt'), saved_hint(settings,'dialogue_model'),
+    values = ['voice-4', settings.get('librarian_prompt'), saved_hint(settings,'dialogue_model'),
               [(p['id'],p['name'],p.get('persona')) for p in packs]]
     route = feature_model(settings, 'dialogue_model')
     if route_provider(settings,route)=='lmstudio' and (route or settings.get('lmstudio_model','')).startswith('qwen'):
@@ -4314,7 +4314,47 @@ def dialogue_signature(packs,settings):
     return hashlib.sha256(json.dumps(values,ensure_ascii=False).encode()).hexdigest()
 
 
+REACTIONS = {
+    'loss':'訃報や人命に関わる話です。関係する人に心を寄せ、静かに受け止めます。',
+    'care':'被害や安全に関わる話です。状況を決めつけず、心配な人に配慮して落ち着いて話します。',
+    'farewell':'節目を惜しむ人に寄り添い、これまでの歩みや変化を穏やかに語ります。',
+    'award':'達成したことを具体的に取り上げ、喜びやねぎらいを分かち合います。',
+    'launch':'新しい品や機能のどこを試してみたいか、好奇心を込めて話します。',
+    'fun':'ほほえましい場面の面白さを一緒に楽しみます。',
+}
+QUIET = ('loss','care','farewell')
+
+
+def article_tone(title):
+    # 強い手掛かりのある見出しだけ。朗報・悲報のラベルでは判断しない。
+    if re.search(r'訃報|死去|逝去|他界|亡くな|命を落と|死者|犠牲者|死亡(?!フラグ|率|説)|\bobituary\b|\bpassed away\b',title,re.I):
+        if re.search(r'誤報|デマ|否定|虚偽|事実無根',title):
+            return 'care'
+        return 'loss'
+    if re.search(r'被災|避難指示|行方不明|震度[1-7１-７]|地震(?!計|学)|震災|津波|土砂崩れ|氾濫|洪水|豪雨|災害発生|火災|墜落|重傷|負傷|死傷|earthquake|evacuation',title,re.I):
+        return 'care'
+    if re.search(r'事故(?!物件|率|ゼロ|調査|調設置)',title) and not re.search(r'マルチプレイ|ゲーム内|プレイテスト',title):
+        return 'care'
+    if re.search(r'引退|勇退|追悼|お別れ|寂しがる|惜しむ声|番組終了|卒業(?:発表|を発表|を報告|で幕)|(?:番組|グループ|アイドル|アナウンサー|メンバー).{0,24}卒業|\bretires\b',title,re.I):
+        return 'farewell'
+    if re.search(r'(?:受賞|優勝)(?:した|し[、，]|を果た|が決定|決定|[！!、。]|$)|金メダル獲得|\bwins? the award\b',title,re.I):
+        return 'award'
+    if re.search(r'新発売|を発売|新製品|販売開始|新機能|\bunveils\b',title,re.I):
+        return 'launch'
+    if re.search(r'ほっこり|ほほえましい|微笑ましい|思わず笑',title):
+        return 'fun'
+    return ''
+
+
 def headline_cue(title):
+    tone = article_tone(title)
+    cue = REACTIONS.get(tone,'')
+    if tone in QUIET:
+        cue += 'この記事では性格の演出より配慮を優先。相手の気持ちを受け止め、質問より短い感想で。表情は通常か悲しみ。'
+    return cue + headline_uncertainty(title)
+
+
+def headline_uncertainty(title):
     if re.search(r'流出か|流出の(?:恐れ|おそれ|可能性)|流出した可能性',title):
         return '流出は未確認。触れる場合は「流出の可能性」または「流出したかどうか」と明示し、確認状況に注目します。'
     if '対象へ' in title:
@@ -4330,7 +4370,7 @@ def conversation_prompt(groups, topics, common):
     for person in cast:
         if librarians.voice_style(participants[person['id']])=='casual':
             person['話し方の補足']='「だぜ」は言い切りに使う。質問は「どうなんだ？」「いくらかかるんだろう？」のように疑問形で結ぶ。'
-    cues={key:headline_cue(title) for key,title in topics.items() if headline_cue(title)}
+    cues={key:cue for key,title in topics.items() if key.startswith('article') and (cue:=headline_cue(title))}
     skeleton = {'rounds':{slot:{p['id']:{'text':p['name']+('の感想' if j==0 else 'の返事と新しい視点'),'face':'idle'}
                               for j,p in enumerate(group)} for slot,group in zip(topics,groups)}}
     rule = DIALOGUE_FORMAT if len(participants)==1 else CONVERSATION_RULE
@@ -4340,7 +4380,7 @@ def conversation_prompt(groups, topics, common):
             +'\n次のJSONを完成させてください。各回で左から順に発言します。'
             '話者はキーのIDで決まります。各発言ごとにそのIDの話し方・身体・できることを確認してください。'
             '「規制へ」などは対象範囲や今後の予定を聞く疑問形にします。'
-            '見出しに書かれていない動機や経緯は未確定として、具体的に確かめたい点を尋ねます。'
+            '未確認の動機や経緯は推測せず、各記事の話し方を優先します。'
             'キーと順番はこのまま、textをセリフに、faceを各自の表情に置き換え、JSONだけを返します。\n'
             +json.dumps(skeleton,ensure_ascii=False))
 
@@ -4561,6 +4601,9 @@ def local_turn_prompt(pack, common, title, previous, solo, excerpt=''):
     system = f"あなたは司書の{pack['name']}。{pack.get('persona') or ''}\n{common}"
     system += '\n一人で読者に紹介します。' if solo else '\n同じ図書館で働く同僚と話しています。'
     faces = speech_faces(pack)
+    quiet = article_tone(title) in QUIET
+    if quiet:
+        faces = [f for f in faces if f in ('idle','sadness')]
     props = {'text':{'type':'string'}}
     if len(faces)>1:
         props['face'] = {'type':'string','enum':faces}
@@ -4586,6 +4629,8 @@ def local_turn_prompt(pack, common, title, previous, solo, excerpt=''):
             cue += ' 相手が気にした点について、資料から分かることか、一緒に確かめたいことを話します。'
     else:
         cue = '記事の具体的な言葉を一つ使って、気になる点を' + ('読者に紹介します。' if solo else '同僚に話します。')
+    if quiet:
+        cue = ('直前の一言「'+previous+'」に心を寄せて、' if previous else '')+'見出しの出来事を受け止め、穏やかな感想を一言。'
     if librarians.voice_style(pack)=='elder':
         cue += ' 物知りなおじいさんの穏やかな標準語で話します。'
     return system+'\n見出し：'+material+'\n'+headline_cue(topic)+cue, schema
@@ -4615,6 +4660,7 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
     for key,group in zip(keys,groups):
         if key.startswith('break') and any('光の栞' in (p.get('persona') or '') for p in group):
             labels[key] += '（光の栞の役目は、光で照らす・本に挟まる・漂う・眺める。人間はその様子に応じる）'
+    tones = [article_tone(t) for t in topics]
     used = set()
     accepted = {}
     unavailable = set()
@@ -4656,6 +4702,10 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             return '改行'
         if voice_conflict(text,packs):
             return '一人称・名前'
+        if i < len(tones) and tones[i] in QUIET and re.search(
+                r'お[ー〜～っ]*ほっ|[ハは]っ?[ハは]っ?[ハは]|爆笑|大笑い|笑える|めでたい|おめでとう|最高[！!]|'
+                r'ワクワク|わくわく|楽しみ(?!にしていた|だった)|面白い|出資|(?:誰|だれ)が(?:寂|さび|悲)|記事に(?:は)?書いてな|[🤣😂]',text):
+            return '話題への配慮'
         if local and reversed_roles(text, roles[i]):
             return '行為者と相手の逆転'
         if local and (issue := local_speech_issue(text, today)):
@@ -4746,6 +4796,8 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
                     if len(group)==1:
                         system = f"あなたは司書の{p['name']}。{p.get('persona') or ''}\n{common}\n一人で読者に記事を紹介します。一言の本文だけを書きます。"
                         cue = '見出しの言葉を一つ使って、気になることを自然に一言。'
+                    if tones[i] in QUIET:
+                        cue = ('直前の一言「'+previous+'」を受けて、' if previous else '')+'見出しの出来事に寄り添う一言を。'
                     question = '見出し：'+topics[i][:180]+'\n'+headline_cue(topics[i])+cue
                     raw, _, err = ai.generate(config, question, dialogue_system=system+hint+retry_hint.get((i,j),''))
                 if err:
@@ -4784,6 +4836,8 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
             if reason:
                 if reason in ('直前の発言と類似','見出しの復唱'):
                     retry_hint[i,j] = ' 相手の問いに、記事から分かることか新しい着眼点を一つ返します。'
+                elif reason == '話題への配慮':
+                    retry_hint[i,j] = ' 落ち着いた声で、関係する人への思いやりを短い感想にします。'
                 elif reason == '記事にない外国語':
                     retry_hint[i,j] = ' 記事中の固有名詞はそのまま、ほかは自然な日本語で話します。'
                 elif reason == '別の話者の語尾':
@@ -4839,8 +4893,14 @@ def _conversation(config, packs, titles, common, saved=None, excerpts=None, turn
         applog.line(f'[local-dialogue] 記事数={len(topics)} 会話未成立={missing or "なし"}')
     if not accepted:
         return None
+    quiet = {i for i,t in enumerate(tones) if t in QUIET}
     if not unavailable:
-        refine_local_faces(config, accepted, groups, saved or {}, len(topics))
+        refine_local_faces(config, accepted, groups, set(saved or {}) | quiet, len(topics))
+    for i in quiet.intersection(accepted):
+        for p,line in zip(groups[i],accepted[i]):
+            sad = 'sadness' in speech_faces(p) and (tones[i]=='loss' or line.get('face')=='sadness'
+                    or re.search(r'寂し|さびし|悲し|心配|残念|惜し',line['text']))
+            line['face'] = 'sadness' if sad else 'idle'
     indices = sorted(accepted)
     return dict(cast=[p['id'] for p in packs],rounds=[accepted[i] for i in indices],
                 orders=[[p['id'] for p in groups[i]] for i in indices],
@@ -4868,7 +4928,7 @@ def mismatched_speech(text, speaker, headline):
         return True
     if '対象へ' in headline and re.search(r'対象にな(?:るん|った|ります)|規制が決ま|規制されるなんて|規制されるのね',text):
         return True
-    if headline_cue(headline) and '流出' in headline:
+    if headline_uncertainty(headline) and '流出' in headline:
         if '消し忘れ' in text and '消し忘れ' not in headline:
             return True
         if '流出' in text and not re.search(r'流出(?:の)?(?:か[？?、。]|したか|していたか|したのか[？?]|疑い|可能性|おそれ|恐れ|の有無|が心配|だとしたら|したとしたら)',text):
@@ -5119,7 +5179,15 @@ def _recommend():
     # 通信エラーは今回だけ表示。保存した記事の次回表示には持ち越さない。
     if g.get('dialogue_error'):
         cache['dialogue_error'] = g.dialogue_error
-    return jsonify({'success': True, **cache})
+    return librarian_response(cache)
+
+
+def librarian_response(data):
+    # 生成失敗時と古い会話の失効時にも、明るい定型文で穴埋めしない。
+    for rec in data.get('recommendations', []):
+        if article_tone(rec.get('title') or '') in QUIET:
+            rec['quiet'] = True
+    return jsonify(success=True, **data)
 
 @app.route('/api/librarian/cache', methods=['GET'])
 def librarian_get_cache():
@@ -5164,7 +5232,7 @@ def librarian_get_cache():
         if type(total) is not int or total < 0:
             return jsonify(success=False)
         data = dict(data, candidate_count=min(total, 60))
-    return jsonify(success=True, **data)
+    return librarian_response(data)
 
 @app.route('/api/feeds/save', methods=['POST'])
 def save_feeds_route():

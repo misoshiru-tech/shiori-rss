@@ -936,6 +936,42 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual([x['text'] for x in out['rounds'][0]],[lines[0],lines[2]])
         self.assertIn('疑問形に言い換え',gen.call_args_list[-1].args[1])
 
+    def test_article_tone_and_quiet_replies(self):
+        app = self._storage()
+        for title,tone in [('番組の卒業発表に寂しがる声','farewell'),('卒業式で合唱',''),
+                           ('訃報　受賞した俳優が死去','loss'),('豪雨で避難指示','care'),
+                           ('死亡フラグを回避するゲーム',''),('大会で優勝を目指す',''),
+                           ('死去の報道を否定','care'),('ゲーム内で大事故',''),('事故物件で発見',''),
+                           ('大会で優勝した選手','award'),('新製品を発売','launch'),
+                           ('子猫にほっこり','fun'),('【悲報】新しい時計','')]:
+            self.assertEqual(app.article_tone(title),tone,title)
+        self.assertIn('未確認',app.headline_cue('個人情報が流出か'))
+        cfg=app.ai.Config('custom1',['test'])
+        pack=dict(id='A',name='司書',persona='',faces={'joy':'a','sadness':'b','excited':'c'})
+        def answer(text,face='excited'):
+            row={'A':dict(text=text,face=face)}
+            return app.json.dumps({'rounds':{'article1':row}}),'test',None
+        for title,bad in [('番組の卒業発表','誰が寂しがるのでしょうか？'),('訃報','おーっほっほ！'),('地震発生','楽しみですね！')]:
+            with mock.patch.object(app.ai,'generate',side_effect=[answer(bad),answer('知らせを聞くと、寂しいですね。')]) as gen:
+                result=app._conversation(cfg,[pack],[title],'')
+            self.assertIn('配慮',gen.call_args_list[0].args[1])
+            self.assertEqual(result['rounds'][0],[dict(text='知らせを聞くと、寂しいですね。',face='sadness')])
+        with mock.patch.object(app.ai,'generate',return_value=answer('見事な優勝ですね。','joy')):
+            self.assertEqual(app._conversation(cfg,[pack],['大会で優勝'],'')['rounds'][0][0]['face'],'joy')
+        prompt,schema=app.local_turn_prompt(pack,'','避難指示が出た','',True)
+        self.assertIn('配慮',prompt)
+        self.assertEqual(schema['properties']['face']['enum'],['idle','sadness'])
+        cfg=app.ai.Config('lmstudio',['qwen3.5-9b'])
+        with mock.patch.object(app.ai,'generate',return_value=None) as gen:
+            gen.return_value=(app.json.dumps(dict(text='地震の被害が心配ですね。',face='excited')),'test',None)
+            result=app._conversation(cfg,[dict(pack,faces={'excited':'c'})],['地震発生、被害を確認'],'')
+            self.assertEqual(result['rounds'][0][0]['face'],'idle')
+            self.assertEqual(gen.call_count,1)
+        with app.app.test_request_context('/'):
+            recs=app.librarian_response(dict(recommendations=[{'title':'訃報'},{'title':'新製品'}])).json['recommendations']
+            self.assertTrue(recs[0]['quiet'])
+            self.assertNotIn('quiet',recs[1])
+
     def test_local_proofreading_custom_voices(self):
         app = self._storage()
         self.assertEqual(app.declared_ending(dict(persona='語尾は必ず「ぽよ」。')), 'ぽよ')

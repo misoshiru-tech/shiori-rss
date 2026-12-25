@@ -8787,6 +8787,8 @@ function arrangeLibProgram(d,recs){
     const ids=pair?.length===count&&pair.every(id=>cast.includes(id))?pair:
       cast.slice(0,count).map((_,j)=>cast[(i+j)%cast.length]);
     const row=ids.map((id,j)=>{
+      if(!kind&&recs[i]?.quiet)
+        return {text:j?'うん。ゆっくり読んでみよう。':'この記事は、少し立ち止まって読みたいですね。',face:'idle',template:true};
       const style=_librarians.find(p=>p.id===id)?.voice_style;
       const stock=libStock[style];
       const index=kind==='tea'?7+j:count===1?i:j===0?(i===0?5:i):[6,4,1,6,2][i];
