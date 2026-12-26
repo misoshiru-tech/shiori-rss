@@ -255,9 +255,16 @@ def _history_flush_loop():
     """30秒ごとにキャッシュをファイルに書き出すバックグラウンドスレッド"""
     while True:
         time.sleep(30)
-        flush_history()
-        flush_thumb_cache()
-        polite.flush()
+        _flush_background()
+
+
+def _flush_background():
+    # 一つの保存失敗で、ほかの保存や次回の定期処理まで止めない。
+    for name, flush in [('history', flush_history), ('thumbnails', flush_thumb_cache), ('requests', polite.flush)]:
+        try:
+            flush()
+        except Exception as error:
+            applog.failure(name, error)
 
 # ─── サムネイル永続キャッシュ ───────────────────────────────────────────
 # RSSに画像が無いフィード（zenn/qiita/ascii等）は記事ページから og:image を後追い
@@ -690,6 +697,8 @@ def merge_and_trim(feed_url, new_articles, *, max_count=HISTORY_MAX, refresh_dat
                         merged.pop('translated_title', None)
                     if updates.keys() & {'title','summary','full_summary'}:
                         merged.pop('translated_content', None)
+                        merged.pop('translation_truncated', None)
+                        merged.pop('translation_media', None)
                         merged.pop('ai_summary', None)
                     existing[a['link']] = merged
         all_articles = list(existing.values())
@@ -1688,7 +1697,14 @@ def fetch_article():
         if content:
             base_url = resp.url
             html = prepare_article_html(content, base_url)
-            return jsonify({'success': True, 'content': html[:30000], 'format': 'html'})
+            limit = 30000
+            truncated = len(html) > limit
+            if truncated:
+                html = html[:limit]
+                # タグや画像URLの途中で切れた場合、未完成のタグを表示側に渡さない。
+                if html.rfind('<') > html.rfind('>'):
+                    html = html[:html.rfind('<')]
+            return jsonify(success=True, content=html, format='html', truncated=truncated)
 
         return jsonify({'success': False, 'error': 'コンテンツを抽出できませんでした'})
     except requests.exceptions.Timeout:
@@ -2054,9 +2070,14 @@ def translate_article():
     if not isinstance(t_content, str) or not clean_html(t_content):
         return jsonify(success=False, error='本文の訳を取得できませんでした。')
     # AIがHTMLタグやSVGデータを含めて返した場合に除去
-    t_title = clean_html(t_title) if t_title and not separate_title else ''
+    t_title = clean_html(t_title) if isinstance(t_title, str) and not separate_title else ''
     t_content = clean_html(t_content) if t_content else ''
 
+    # 写真・表は翻訳用のプロンプトに含めず、表示用の情報として訳と一緒に保存。
+    partial = data.get('truncated') is True or len(full_text) > 8000
+    media = data.get('media')
+    if not isinstance(media, list) or len(json.dumps(media, ensure_ascii=False)) > 100000:
+        media = []
     # articles_history に翻訳をキャッシュ（同一URLの記事を更新）
     if t_title or t_content:
         with _history_lock:
@@ -2068,6 +2089,11 @@ def translate_article():
                             art['translated_title'] = t_title
                         if t_content:
                             art['translated_content'] = t_content
+                            art['translation_truncated'] = partial
+                            if media:
+                                art['translation_media'] = media
+                            else:
+                                art.pop('translation_media', None)
                         break
             save_history(history)
 
@@ -2075,6 +2101,7 @@ def translate_article():
         'success': True,
         'translated_title':   t_title,
         'translated_content': t_content,
+        'translation_truncated': partial,
         'model': used_model or '',
     })
 
@@ -5090,6 +5117,16 @@ def _recommend():
     score_signature = [revision, config.provider, list(config.models), config.hint]
     records = memory.get('articles', {})
     entries = {k:records.get(k, {}) for k in keys}
+    if redo:
+        # 60件は新規選定の上限。再生成は表示中の最大5件だけ、現在も対象か照合する。
+        missing_keys = {_pick_key(r) for r in previous.get('recommendations', [])} - entries.keys()
+        for article in articles[LIBRARIAN_CANDIDATE_LIMIT:]:
+            if not missing_keys:
+                break
+            key = _pick_key(article)
+            if key in missing_keys:
+                entries[key] = records.get(key, {})
+                missing_keys.remove(key)
     for rec in previous.get('recommendations', []):
         if _pick_key(rec) in entries:
             entries[_pick_key(rec)].setdefault('seen', 1)
@@ -5471,28 +5508,26 @@ if __name__ == '__main__':
             height=820,
             background_color='#0F0E0C',
             min_size=(390, 500),
+            hidden=True,  # 保存位置に移してから restore_and_show で表示
         )
         # ウィンドウを閉じたら確実にプロセスごと終了（ポート5959を握ったまま残るのを防ぐ）
         def _on_closed():
-            try:
-                flush_history(); flush_thumb_cache(); polite.flush()
-            except Exception:
-                pass
+            _flush_background()
             os._exit(0)   # デーモンスレッドやソケットごと即終了
         try:
             window.events.closing += window_state.save_window   # 閉じる直前に大きさ・位置を保存
-        except Exception:
-            pass
+        except Exception as error:
+            applog.failure('window-closing', error)
         try:
             window.events.closed += _on_closed
-        except Exception:
-            pass  # pywebviewのバージョン差でイベント未対応でも下のフォールバックで終了
+        except Exception as error:
+            applog.failure('window-closed', error)
         # localStorage を永続化するためのデータ保存先（exeと同じフォルダ）
         storage_path = os.path.join(DATA_DIR, '.shiori_data')
         os.makedirs(storage_path, exist_ok=True)
-        webview.start(lambda: window_state.restore('Shiori'), storage_path=storage_path)
+        webview.start(lambda: window_state.restore_and_show(window, 'Shiori'), storage_path=storage_path)
         # webview.start() が返ってきた（ウィンドウが閉じた）場合も保存して強制終了
-        flush_history(); flush_thumb_cache()
+        _flush_background()
         os._exit(0)
     except ImportError:
         # pywebview がない場合は従来通りブラウザで開く

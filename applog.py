@@ -72,6 +72,21 @@ def init(rotate=True):
         sys.__excepthook__(exc_type, exc, tb)
 
     sys.excepthook = _hook
+    threading.excepthook = _thread_failure
+
+
+def failure(task, error):
+    # 例外文・スレッド名・絶対パスには個人情報やURLが混ざる場合がある。
+    tb = error.__traceback__
+    while tb and tb.tb_next:
+        tb = tb.tb_next
+    where = f' {tb.tb_frame.f_code.co_name}:{tb.tb_lineno}' if tb else ''
+    line(f'[background] {task} {type(error).__name__}{where}')
+
+
+def _thread_failure(args):
+    if not isinstance(args.exc_value, SystemExit):
+        failure('thread', args.exc_value)
 
 
 def line(msg):

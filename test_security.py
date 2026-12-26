@@ -325,6 +325,82 @@ class SecurityTests(unittest.TestCase):
             packs[0]['persona']='旅好き'
             run()
             self.assertEqual(calls[6:],[('dialogue',6)])
+            current = links(app.load_librarian_cache())
+            articles[:0] = [dict(link=f'https://example.org/fresh{i}', title=f'速報{i}', source='news')
+                            for i in range(61)]
+            refreshed = run(action='dialogue', links=current)
+            self.assertEqual(links(refreshed), current)
+            self.assertEqual(calls[7:], [('dialogue',7)])
+            articles[:] = [a for a in articles if a['link'] != current[0]]
+            self.assertFalse(run(action='dialogue', links=current)['success'])
+            self.assertEqual(len(calls), 8)
+
+    def test_restore_translation_after_restart_and_shorter_retranslation(self):
+        app = self._storage()
+        link = 'https://example.org/article'
+        app.save_history({'feed':[{'link':link}]})
+        media = [dict(type='table',rows=[[[True,'Table-only',1,1]]],after=1,total=1)]
+        settings = {'ai_provider':'ollama',app.ai.ENABLED:True,'ollama_model':'demo'}
+        with mock.patch.object(app, 'load_settings', return_value=settings), \
+             mock.patch.object(app.ai, 'generate', return_value=('{"translated_content":"訳"}','demo',None)) as ai:
+            for partial in (True,False):
+                payload = dict(url=link,title='Article',full_text='Example',truncated=partial,
+                               media=media if partial else [])
+                self.assertTrue(self.client.post('/api/translate',json=payload).json['success'])
+                self.assertNotIn('Table-only',ai.call_args.args[1])
+                app.flush_history()
+                app._history_cache = None
+                restored = app.load_history()['feed'][0]
+                self.assertEqual(restored['translation_truncated'],partial)
+                self.assertEqual(restored.get('translation_media',[]),payload['media'])
+
+    def test_bad_translation_title_keeps_previous_title(self):
+        app = self._storage()
+        link = 'https://example.org/article'
+        app.save_history({'feed':[dict(link=link, translated_title='保存済み')]})
+        settings = {'ai_provider':'ollama',app.ai.ENABLED:True,'ollama_model':'demo'}
+        with mock.patch.object(app,'load_settings',return_value=settings), \
+             mock.patch.object(app.ai,'generate') as ai:
+            for bad in ('12','["bad"]'):
+                ai.return_value = ('{"translated_title":'+bad+',"translated_content":"本文訳"}','demo',None)
+                result = self.client.post('/api/translate',json=dict(url=link,title='Title',full_text='Body'))
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json['translated_title'],'')
+                self.assertEqual(result.json['translated_content'],'本文訳')
+                self.assertEqual(app.load_history()['feed'][0]['translated_title'],'保存済み')
+
+    def test_background_failure_redacted_and_other_writes_continue(self):
+        import threading
+        app = self.module
+        def fail():
+            raise ValueError('secret-example')
+        with mock.patch.object(app.applog,'line') as log, \
+             mock.patch.object(app,'flush_history',side_effect=fail), \
+             mock.patch.object(app,'flush_thumb_cache') as thumbs, \
+             mock.patch.object(app.polite,'flush') as polite:
+            app._flush_background()
+            thumbs.assert_called_once()
+            polite.assert_called_once()
+            thread = threading.Thread(target=fail,name='secret-example')
+            thread.start()
+            thread.join()
+            messages = str(log.call_args_list)
+            self.assertIn('history ValueError',messages)
+            self.assertIn('thread ValueError',messages)
+            self.assertNotIn('secret-example',messages)
+
+    def test_article_display_limit(self):
+        app = self.module
+        with mock.patch.object(app, 'is_safe_url', return_value=True), \
+             mock.patch.object(app, '_is_known_article', return_value=True), \
+             mock.patch.object(app, '_fetch_article_content', return_value=(True, mock.Mock())), \
+             mock.patch.object(app, 'prepare_article_html') as prepare:
+            for html, expected in [('a'*30000, 'a'*30000), ('b'*30001, 'b'*30000),
+                                   ('c'*29995+'<img src="photo">', 'c'*29995)]:
+                prepare.return_value = html
+                result = self.client.post('/api/article', json={'url':'https://example.org/article'}).json
+                self.assertEqual(result['truncated'], len(html) > 30000)
+                self.assertEqual(result['content'], expected)
 
     def test_image_only_librarian(self):
         app = self.module

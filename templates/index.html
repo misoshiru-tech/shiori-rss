@@ -714,6 +714,9 @@
   .pane-actions .ribbon-icon { width:14px; height:17px; }
   .pane-actions .done { color:var(--green); }
   .pane-actions-divider { width:1px; height:18px; flex:none; align-self:center; background:var(--border); }
+  #pane-full-content .article-table { overflow-x:auto; margin:10px 0; }
+  #pane-full-content .article-limit { border-top:1px solid var(--border); padding-top:12px; color:var(--text2); }
+  #pane-full-content .article-limit a { color:var(--accent); text-decoration:underline; }
   #pane-open-link { color:var(--accent); background:var(--accent-dim); }
   #pane-open-link:hover { background:color-mix(in srgb,var(--accent) 22%,transparent); }
   @container pane-tools (max-width:380px) {
@@ -4991,10 +4994,10 @@ function renderPaneText(a) {
   // 翻訳キャッシュがあれば全文も表示
   fullEl.classList.toggle('translated', aiEnabled && !!a.translated_content);
   if (aiEnabled && a.translated_content) {
-    fullEl.innerHTML = a.translated_content.split(/\n\n+/).map(p =>
-      p.trim() ? `<p>${escHtml(p).replace(/\n/g,'<br>')}</p>` : ''
-    ).join('');
+    fullEl.innerHTML = restoreTranslation(a.translated_content, a.translation_media);
+    activateArticleImages(fullEl);
     fullEl.prepend(promptShortcut('translation','翻訳の設定'));
+    if (a.translation_truncated) showArticleLimit(fullEl, a);
     fullEl.style.display = 'block';
   } else {
     fullEl.style.display = 'none'; fullEl.innerHTML = '';
@@ -5102,60 +5105,84 @@ function closePaneView() {
 }
 
 // 記事HTMLからテキスト段落・見出し・画像を順序付きブロック配列で抽出
+// 画像URLと表のセルは表示専用。元記事のHTMLを履歴に保存しない。
 function parseArticleBlocks(container) {
   const blocks = [];
-  const skipTags = new Set(['script','style','nav','footer','header','aside','form','button','noscript','svg','canvas','video','audio']);
-
-  function walk(el) {
-    if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
-    const tag = el.tagName.toLowerCase();
-    if (skipTags.has(tag)) return;
-
-    if (tag === 'img') {
-      const src = el.getAttribute('src') || el.getAttribute('data-src') || '';
-      if (src && src.startsWith('http') && src.length > 20)
-        blocks.push({ type: 'img', src, alt: el.getAttribute('alt') || '' });
-      return;
+  function image(img) {
+    const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+    if (/^https?:\/\//i.test(src)) {
+      const caption = img.closest('figure')?.querySelector('figcaption');
+      blocks.push({type:'img', src, alt:img.alt, caption:caption?.textContent.trim() || ''});
     }
-    if (tag === 'figure') {
-      const img = el.querySelector('img');
-      if (img) {
-        const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
-        if (src && src.startsWith('http')) {
-          const cap = el.querySelector('figcaption');
-          blocks.push({ type: 'figure', src, alt: img.getAttribute('alt') || '',
-            caption: cap ? cap.textContent.trim() : '' });
-        }
-      }
-      return;
-    }
-    if (tag === 'p' || tag === 'blockquote') {
-      const text = el.textContent.trim();
-      if (text.length > 10) blocks.push({ type: 'text', content: text, tag });
-      return;
-    }
-    if (/^h[1-6]$/.test(tag)) {
-      const text = el.textContent.trim();
-      if (text.length > 0) blocks.push({ type: 'heading', content: text, tag });
-      return;
-    }
-    if (tag === 'ul' || tag === 'ol') {
-      el.querySelectorAll('li').forEach(li => {
-        const text = li.textContent.trim();
-        if (text.length > 5) blocks.push({ type: 'text', content: '• ' + text, tag: 'li' });
-      });
-      return;
-    }
-    // div / section / article 等は子要素を再帰処理
-    for (const child of el.children) walk(child);
   }
-
+  function walk(el) {
+    let text = '';
+    const tag = el.localName;
+    function flush() {
+      const content = text.trim();
+      if (content) blocks.push({type:/^h[1-6]$/.test(tag)?'heading':'text',
+        content:tag==='li'?'• '+content:content, tag});
+      text = '';
+    }
+    for (const node of el.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) { text += node.data; continue; }
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const t = node.localName;
+      if (t==='br') { text+='\n'; continue; }
+      if (t==='figcaption' && node.parentElement?.querySelector('img')) continue;
+      if (['a','strong','em','b','i','u','s','code','sup','sub'].includes(t) && !node.querySelector('img,table')) {
+        text += node.textContent;
+        continue;
+      }
+      flush();
+      if (t==='img') image(node);
+      else if (t==='table') {
+        const rows = Array.from(node.rows, row=>Array.from(row.cells, c=>
+          [c.localName==='th', c.textContent.trim(), c.colSpan, c.rowSpan]));
+        if (rows.length) blocks.push({type:'table',rows});
+        node.querySelectorAll('img').forEach(image);
+      } else if (!['script','style','noscript','svg','source','video','audio'].includes(t)) walk(node);
+    }
+    flush();
+  }
   walk(container);
+  const texts = [], media = [];
+  for (const block of blocks) {
+    if (block.content) texts.push(block.content);
+    else media.push({...block,after:texts.length});
+  }
+  for (const item of media) item.total = texts.length;
+  return {blocks, media, fullText:texts.join('\n\n')};
+}
 
-  const fullText = blocks
-    .filter(b => b.type === 'text' || b.type === 'heading')
-    .map(b => b.content).join('\n\n');
-  return { blocks, fullText };
+function restoreTranslation(text, media) {
+  const blocks = text.split(/\n\n+/).filter(p=>p.trim()).map(content=>({type:'text',content}));
+  const count = blocks.length;
+  if (Array.isArray(media)) {
+    for (const item of [...media].reverse()) {
+      if (!item || !['img','table'].includes(item.type)) continue;
+      const pos = item.total===count && Number.isInteger(item.after) && item.after>=0 && item.after<=count ? item.after : count;
+      blocks.splice(pos,0,item);
+    }
+  }
+  return buildTranslatedHTML(blocks,text);
+}
+
+function originalTable(rows) {
+  if (!Array.isArray(rows)) return '';
+  let html='<div class="article-table"><table>';
+  for(const row of rows) {
+    if (!Array.isArray(row)) continue;
+    html+='<tr>';
+    for(const cell of row) {
+      if (!Array.isArray(cell) || typeof cell[1]!=='string') continue;
+      const tag=cell[0]?'th':'td';
+      const span=n=>Number.isInteger(n) && n>0 && n<=100 ? n : 1;
+      html+='<'+tag+' colspan="'+span(cell[2])+'" rowspan="'+span(cell[3])+'">'+escHtml(cell[1])+'</'+tag+'>';
+    }
+    html+='</tr>';
+  }
+  return html+'</table></div>';
 }
 
 // 翻訳テキスト＋構造ブロックからHTMLを組み立て（画像を元の位置に）
@@ -5165,7 +5192,7 @@ function buildTranslatedHTML(blocks, translatedText) {
   const sourceCount = blocks.filter(b=>b.type === 'text' || b.type === 'heading').length;
   if (sourceCount !== translated.length) {
     const paragraphs = translated.map(content=>({type:'text', content}));
-    blocks = paragraphs.concat(blocks.filter(b=>b.type === 'img' || b.type === 'figure'));
+    blocks = paragraphs.concat(blocks.filter(b=>b.type === 'img' || b.type === 'table'));
   }
   let textIdx = 0;
   let html = '';
@@ -5181,18 +5208,31 @@ function buildTranslatedHTML(blocks, translatedText) {
         html += `<p>${e}</p>`;
       }
       textIdx++;
-    } else if (b.type === 'img') {
-      html += `<img data-article-src="${escHtml(proxyArticleUrl(b.src))}" alt="${escHtml(b.alt)}" loading="lazy"
-        style="max-width:100%;border-radius: var(--r-s);margin:6px 0;display:block;">`;
-    } else if (b.type === 'figure') {
-      html += `<figure style="margin:8px 0;"><img data-article-src="${escHtml(proxyArticleUrl(b.src))}" alt="${escHtml(b.alt)}" loading="lazy"
-        style="max-width:100%;border-radius: var(--r-s);display:block;">`;
-      if (b.caption) html += `<figcaption style="font-size: var(--fs-s);color:var(--text3);margin-top:3px;text-align:center;">${escHtml(b.caption)}</figcaption>`;
-      html += `</figure>`;
+    } else if (b.type === 'table') {
+      html += originalTable(b.rows);
+    } else if (b.type === 'img' && typeof b.src==='string' && /^https?:\/\//i.test(b.src)) {
+      html += `<figure><img data-article-src="${escHtml(proxyArticleUrl(b.src))}" alt="${escHtml(b.alt)}" loading="lazy">`;
+      if (b.caption) html += '<figcaption>'+escHtml(b.caption)+'</figcaption>';
+      html += '</figure>';
     }
   }
   // ブロック解析が空の場合は単純な段落フォールバック
   return html || translated.map(p => `<p>${escHtml(p).replace(/\n/g,'<br>')}</p>`).join('');
+}
+
+function showArticleLimit(container, article) {
+  const notice = document.createElement('p');
+  notice.className = 'article-limit';
+  notice.textContent = '長い記事のため、途中まで表示しています。';
+  if (/^https?:\/\//i.test(article.link)) {
+    const link = document.createElement('a');
+    link.href = article.link;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = '元記事で続きを読む';
+    notice.append(' ', link);
+  }
+  container.append(notice);
 }
 
 async function loadFullContent() {
@@ -5213,6 +5253,8 @@ async function loadFullContent() {
 
   let fullText = '';
   let scrapeOk = false;
+  let truncated = false;
+  let media = [];
   let articleBlocks = [];  // 翻訳後に画像を元の位置に挿入するための構造情報
   let rawHtml = '';        // 翻訳失敗時のフォールバック用
 
@@ -5223,23 +5265,24 @@ async function loadFullContent() {
     });
     const data = await res.json();
     if (revision !== paneRevision) return;
-    if (data.success && data.content) {
+    if (data.success && (data.content || data.truncated)) {
+      truncated = !!data.truncated;
       if (!aiEnabled) {
         fullEl.innerHTML = proxyArticleHTML(data.content);
+        if (truncated) showArticleLimit(fullEl, article);
         activateArticleImages(fullEl);
         btn.querySelector('span').textContent = '取得済み';
         return;
       }
-      const tmp = document.createElement('div');
+      const tmp = document.createElement('template');
       tmp.innerHTML = data.content;
       // テキスト段落・見出し・画像を順序付きブロックとして抽出
-      const parsed = parseArticleBlocks(tmp);
+      const parsed = parseArticleBlocks(tmp.content);
+      media = parsed.media;
       articleBlocks = parsed.blocks;
       fullText = parsed.fullText;
-      if (fullText.trim()) {
-        rawHtml = proxyArticleHTML(data.content);  // 翻訳失敗時フォールバック用
-        scrapeOk = true;
-      }
+      rawHtml = proxyArticleHTML(data.content);
+      scrapeOk = !!fullText.trim();
     }
   } catch(e) {}
 
@@ -5255,7 +5298,14 @@ async function loadFullContent() {
     fullText = article.full_summary || article.summary || '';
     if (!fullText.trim() || previous) {
       renderPaneText(article);
-      const message = previous ? '全文を取得できないため、前の訳を残しました。' : '本文を取得できませんでした。元の記事を開いてください。';
+      if (!previous && media.length) {
+        fullEl.innerHTML = rawHtml;
+        activateArticleImages(fullEl);
+        if (truncated) showArticleLimit(fullEl, article);
+      }
+      const message = previous ? '全文を取得できないため、前の訳を残しました。'
+        : media.length ? '翻訳できる文章がないため、原文を表示しています。'
+        : '本文を取得できませんでした。元の記事を開いてください。';
       fullEl.prepend(Object.assign(document.createElement('p'), {textContent:message}));
       fullEl.style.display = 'block';
       return;
@@ -5263,6 +5313,7 @@ async function loadFullContent() {
   }
   btn.querySelector('span').textContent = '翻訳中…';
 
+  const partial = truncated || fullText.length > 8000;
   // Step2: 翻訳（完了後に1回だけ描画）
   try {
     const res2 = await fetchAi('/api/translate', {
@@ -5271,6 +5322,7 @@ async function loadFullContent() {
         url:       article.link,
         title:     article.title || '',
         full_text: fullText.substring(0, 8000),
+        truncated: partial, media,
       })
     });
     const tdata = await res2.json();
@@ -5289,16 +5341,15 @@ async function loadFullContent() {
         if (scrapeOk) {
           fullEl.innerHTML = buildTranslatedHTML(articleBlocks, cleanContent);
         } else {
-          // 全文取得失敗：サマリー翻訳のみ（画像なし）
-          fullEl.innerHTML =
-            (fullText ? '<p style="color:var(--text3);font-size: var(--fs-s);margin-bottom:8px;">※ このページは全文取得できませんでした。サマリーを翻訳します。</p>' : '') +
-            cleanContent.split(/\n\n+/).map(p =>
-              p.trim() ? `<p>${escHtml(p).replace(/\n/g,'<br>')}</p>` : ''
-            ).join('');
+          fullEl.innerHTML = restoreTranslation(cleanContent,media);
+          fullEl.prepend(Object.assign(document.createElement('p'), {textContent:'本文を取得できなかったため、RSSの概要を翻訳しました。'}));
         }
         fullEl.classList.add('translated');
         fullEl.prepend(promptShortcut('translation','翻訳の設定'));
         article.translated_content = cleanContent;
+        article.translation_media = media;
+        article.translation_truncated = partial || !!tdata.translation_truncated;
+        if (article.translation_truncated) showArticleLimit(fullEl, article);
       }
       btn.querySelector('span').textContent = '再翻訳'; btn.disabled = false;
       btn.title = '保存済みの訳を表示中。もう一度AIに翻訳を依頼します';
@@ -5310,6 +5361,7 @@ async function loadFullContent() {
     if (previous) renderPaneText(article);
     else {
       fullEl.innerHTML = rawHtml || '';
+      if (truncated) showArticleLimit(fullEl, article);
       btn.querySelector('span').textContent = '翻訳を再試行';
       btn.disabled = false;
     }
