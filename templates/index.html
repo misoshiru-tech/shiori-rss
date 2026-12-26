@@ -23,7 +23,7 @@
     } catch (e) {}
   })();
 </script>
-<!-- フォントは同梱（作り直しは _docs/make_fonts.py）。Google へはつながない -->
+<!-- フォントは同梱し、外部への読み込みリクエストを送らない。 -->
 <link href="/static/fonts/fonts.css" rel="stylesheet">
 <style>
   /* テーマ切替の瞬間だけ全transitionを無効化（色がバラバラに遅れて変わるのを防ぐ）。
@@ -50,7 +50,7 @@
     --green: #7aad7a;
     --tab-w: 210px;
   }
-  /* ─── デザインの決まり（2026-12-10）───
+  /* ─── デザインの決まり───
      文字・角丸・書体はここの値だけを使う。デザインを増やす時もここを上書きすればそろう */
   :root {
     --fs-2xs: 9px;  --fs-xs: 10px; --fs-s: 11px; --fs-m: 12px;
@@ -139,7 +139,7 @@
     transition: all 0.15s;
   }
   .icon-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
-  /* 既読メニュー（ヘッダーの ✓ から開く。2026-12-08） */
+  /* 既読メニュー（ヘッダーの ✓ から開く） */
   .markread-wrap { position: relative; }
   .markread-menu { display:none; position:absolute; top: calc(100% + 6px); right: 0; z-index: 300; min-width: 250px;
     background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--r-l); padding: 6px;
@@ -289,7 +289,7 @@
   }
   .articles-wrap::-webkit-scrollbar { width: 4px; }
   .art-sentinel { height: 1px; flex-shrink: 0; grid-column: 1 / -1; }
-  /* 一覧の右下に出るページ送りボタン（一番上へ／1画面上へ／1画面下へ）。2026-11-26 一番上へ、2026-11-27 ページ送りを追加 */
+  /* 一覧の右下に出るページ送りボタン（一番上へ／1画面上へ／1画面下へ） */
   .content { position: relative; }
   .scroll-nav {
     position: absolute; right: 22px; bottom: 20px; z-index: 5;
@@ -328,7 +328,7 @@
     padding: 12px 14px;
     gap: 12px;
   }
-  /* 日付の区切り（今日／昨日／それより前。2026-12-08） */
+  /* 日付の区切り（今日／昨日／それより前） */
   .date-sep { display:flex; align-items:baseline; gap:6px; padding: 14px 4px 5px; margin: 0 0 2px;
     font-size: var(--fs-s); font-weight: 700; letter-spacing: 1px; color: var(--text3); border-bottom: 1px solid var(--border); }
   .date-sep:first-child { padding-top: 4px; }
@@ -1318,7 +1318,7 @@
   .probe-result { font-size:var(--fs-m); color:var(--green); }
   .probe-result:empty { display:none; }
   .probe-result.error { color: var(--red); }
-  /* 二重登録の警告（2026-12-08） */
+  /* 二重登録の警告 */
   .dup-warn { display:none; background: rgba(200,150,40,.12); border:1px solid rgba(200,150,40,.55); border-radius: var(--r-l); padding:10px 12px; margin-top:8px; font-size: var(--fs-m); line-height:1.6; color: var(--text); }
   .dup-warn.show { display:block; }
   .dup-warn.soft { background: var(--bg3); border-color: var(--border2); color: var(--text2); }
@@ -1376,7 +1376,7 @@
   .theme-sample::before,.theme-sample::after { content:""; position:absolute; border-radius:3px; }
   .theme-sample::before { left:5%; width:18%; top:14px; height:8px; background:var(--ink); box-shadow:0 17px var(--rule),0 34px var(--rule); }
   .theme-sample::after { left:36%; width:46%; top:15px; height:5px; background:var(--ribbon-red); box-shadow:0 12px var(--rule),0 29px var(--ink),0 41px var(--rule); }
-  /* 設定：タブ＋「左に項目名・右に操作」の行カード（2026-12-10） */
+  /* 設定：タブ＋「左に項目名・右に操作」の行カード */
   .st-tabs { display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
   .st-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
     padding: 10px 12px; font: inherit; font-size: var(--fs-l); color: var(--text3); cursor: pointer; transition: color .15s, border-color .15s; }
@@ -1835,7 +1835,7 @@
       position: relative; z-index: 200; flex-shrink: 0;
     }
 
-    /* ── スマホの見た目・操作性（2026-12-10）── */
+    /* ── スマホの見た目・操作性── */
     /* ① ヘッダーは1行に小さく。✓（既読）だけ残す */
     header .icon-btn.mob-keep { display: inline-flex !important; }
     header { padding: 6px 10px 6px 14px !important; min-height: 48px; }
@@ -2042,7 +2042,7 @@
     color: var(--text3); text-transform: uppercase; line-height: 1.7;
   }
   :root[data-design="minimal"] .logo { grid-column: 2; justify-self: center; }
-  /* 左上の NEW / LEFT（2026-12-08） */
+  /* 左上の NEW / LEFT */
   .hs { width: 190px; text-transform: none; letter-spacing: 0; line-height: 1.2; }
   .hs-row { display:flex; justify-content:space-between; align-items:baseline; }
   .hs-lab { font-family:var(--font-mono); font-size: var(--fs-2xs); letter-spacing:.15em; color: var(--text3); }
@@ -2166,7 +2166,7 @@
   :root[data-design="minimal"] .sidebar-divider::after {
     content: ""; flex: 1; height: 1px; background: var(--border); order: 1;
   }
-  /* CATEGORIES の右の ＋（カテゴリ追加）と ✎（編集モード）。2026-12-08 */
+  /* CATEGORIES の右の ＋（カテゴリ追加）と ✎（編集モード） */
   .sb-tools { display:flex; gap:4px; order: 2; margin-left: 2px; }
   .sb-tool { width: 24px; height: 24px; font-size: var(--fs-m); letter-spacing: 0; }
   .sb-tool.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
@@ -2451,7 +2451,7 @@
 
     <!-- ─── 司書パネル ─── -->
     <div class="librarian-panel" id="librarian-panel">
-      <!-- スクロールして上の司書が隠れたら出る細い帯（顔＋今のセリフ1行・2026-12-16） -->
+      <!-- スクロールして上の司書が隠れたら出る細い帯（顔＋今のセリフ1行） -->
       <div class="lib-mini-anchor"><div class="lib-mini" id="lib-mini"></div></div>
       <!-- キャラ＋吹き出し -->
       <div class="lib-header no-librarian" id="lib-header">
@@ -3008,7 +3008,7 @@ let bulkDeleteMode = false;
 let bulkDeleteSelection = new Set(); // `${catIdx}-${feedIdx}` キー
 let currentTheme = 'dark';
 let currentDesign = localStorage.getItem('shiori-design') || 'minimal';
-if (currentDesign === 'classic') currentDesign = 'minimal';  // CLASSICは2026-07廃止（旧設定値の自動移行）
+if (currentDesign === 'classic') currentDesign = 'minimal';  // 旧設定のCLASSICをMINIMALに移行
 let aiEnabled = false;
 let aiRevision = 0;
 let _lastSettings = null; // 設定キャッシュ（新UI用）
@@ -3200,7 +3200,7 @@ const _CACHE_MAX_KEYS = 30;
 
 function _cacheKey(k) { return _CACHE_NS + k; }
 
-const _CACHE_IDX = 'shiori_art_idx';   // { キャッシュのキー: 保存時刻 }（2026-12-11）
+const _CACHE_IDX = 'shiori_art_idx';   // { キャッシュのキー: 保存時刻 }
 function saveArticleCache(key, articles) {
   try {
     const ts = Date.now();
@@ -3541,7 +3541,7 @@ function setUnifiedTheme(theme) {
   }).catch(() => {});
 }
 
-// ─── デザイン切り替え (ミニマル / 新UI。CLASSICは2026-07廃止) ───
+// ─── デザイン切り替え (ミニマル / 新UI) ───
 function applyDesign(design) {
   // 新UIが開いていたら閉じて旧UIに戻る（ただし起動時の復元では閉じない＝skipNewUiClose）
   design = 'minimal';
@@ -3920,7 +3920,7 @@ function renderLibCards(recs) {
   lazyLoadLibThumbnails(recs);
 }
 
-// 左上：NEW＝今日の未読／LEFT＝未読ぜんぶ／バー＝未読のうち今日の割合／最後に記事を取った時刻（2026-12-08）
+// 左上：NEW＝今日の未読／LEFT＝未読ぜんぶ／バー＝未読のうち今日の割合／最後に記事を取った時刻
 let _lastFetchAt = 0;
 function updateHeaderTimestamp() {
   const newEl = document.getElementById('hs-new');
@@ -3980,7 +3980,7 @@ async function translateLibrarianTitles() {
 // こうすると他のカテゴリ等をクリックした時に自動でモードが切り替わり、
 // renderSidebar()内のフックで検索窓も自動リセットされる（特別なスナップショット/復元処理が不要）
 let _searchDebounceTimer = null;
-let _searchFetchCtrl = null; // 連打で古いリクエストが後から表示される事故を防ぐ（mnFetchCategoryと同じ考え方）
+let _searchFetchCtrl = null; // 連打で古いリクエストの結果で表示が戻るのを防ぐ（mnFetchCategoryと同じ考え方）
 function performGlobalSearch(q) {
   clearTimeout(_searchDebounceTimer);
   const query = (q || '').trim();
@@ -4005,7 +4005,7 @@ function performGlobalSearch(q) {
       activeFeedMode = 'search';
       activeCategory = -1;
       activeFeedIdx = -1;
-      activeSourceFilter = null; // 前のカテゴリの絞り込みが残って検索結果が減って見える事故を防ぐ
+      activeSourceFilter = null; // 前のカテゴリの絞り込みが残って検索結果が減るのを防ぐ
       _libShowMainPanel(false);
       renderSidebar(); // モードラベル更新＋ナビのactive再計算（検索中はどのタブもactiveにならない）
       document.getElementById('content-title').innerHTML = uiIcon('search')+` 「${escHtml(query)}」の検索結果`;
@@ -4495,7 +4495,7 @@ async function openArchivedByLink(link, event) {
   await showCurrentArchive();
 }
 
-// ─── 日付の区切り（2026-12-08）───
+// ─── 日付の区切り───
 // カテゴリ／フィード表示（日付の新しい順）だけで使う。お気に入り・検索は並び順が違うので付けない。
 function _dateGroupOf(a, today, yesterday) {
   const d = a?.date ? String(a.date).slice(0, 10) : '';
@@ -4638,7 +4638,7 @@ function _appendArticleChunk(first) {
   updateScrollNav();
 }
 
-// ─── ページ送りボタン（一番上へ 2026-11-26／1画面上下 2026-11-27）───
+// ─── ページ送りボタン（一番上へ／1画面上下）───
 // 一覧が1画面に収まらない時だけ出す。端に着いた側のボタンは薄くして押せなくする。
 let _scrollNavRaf = 0;
 function updateScrollNavSoon() {
@@ -4672,19 +4672,12 @@ function scrollArticlesPage(dir) {
   wrap.scrollBy({ top: dir * wrap.clientHeight * 0.9, behavior: _scrollBehavior() });
 }
 
-// ─── 一覧サムネの順番待ち（2026-11-26）───
-// 一覧の画像は栞の中（/api/imgproxy）を通して取る。栞が縮小した画像を手元に保存するので、
-// 2回目からは相手サーバーへ行かず一瞬で出る。ただし栞への同時通信は約6本しかないため、
-// 画像は一度に THUMB_MAX_CONCURRENT 枚まで。切り替え時は途中の画像を打ち切る
-// （全部を同時に通すと、遅いサイトの画像で枠が埋まり切り替えが数秒固まった＝同日の不具合）。
-// 2026-12-07 改：全体で3枚 → 「サイトごとに2枚まで・栞への通信は合計4本まで」に変更。
-// 遅いサイトが1つあっても、ほかのサイトの画像は先に進める。合計4本に抑えるのは、
-// 残りの枠で記事一覧の取得（/api/fetch）が待たされないようにするため。
-// 記事ページからサムネを探す取得（下の _oldThumb）も同じ合計枠を使う。
-// 2026-12-08 改：サイトごと2枚 → 3枚（1サイトだけの表示が前より遅くなっていた）。
-// サムネ探しは2本までにして先に回す（画像に枠を取られて後回しになっていた）。
+// ─── 一覧サムネの順番待ち───
+// /api/imgproxy で縮小画像をキャッシュする。記事一覧の取得にも通信枠を残すため、
+// 画像取得とサムネイル探索の合計を制限し、表示の切り替え時には不要な取得を打ち切る。
+// 遅いサイトが通信枠を独占しないよう、サイトごとの上限も設ける。
 const THUMB_MAX_CONCURRENT = 4;   // 栞への同時通信（画像＋サムネ探し）の合計
-const THUMB_PER_HOST = 3;         // 1つのサイトへ同時に取りに行く画像の数（1サイトだけの表示でも前と同じ3枚）
+const THUMB_PER_HOST = 3;         // 1つのサイトへ同時に取りに行く画像の数
 const _thumbQueue = [];
 const _thumbActive = new Set();
 let _thumbObserver = null;
@@ -4725,9 +4718,9 @@ function _laneGive(host) {
   if (n > 0) _laneHosts.set(host, n); else _laneHosts.delete(host);
 }
 // サムネ探しを先に回す。画像を先にすると、空いた枠を画像がすぐ埋め直し、
-// サムネ探しが「見えている画像が全部出終わるまで」待たされる（2026-12-08 確認）
+// サムネ探しが「見えている画像が全部出終わるまで」待たされる
 function _pumpAllThumbs() { _oldThumbPump(); _thumbPump(); }
-// 2026-12-08 見えている所から先に：順番待ちの中で「いま画面に見えている物」を先に取り、
+// 順番待ちの中で「いま画面に見えている物」を先に取り、
 // 画面の少し外（先読みの範囲）は後回し。スクロールで遠くへ流れた物は順番待ちから外し、
 // 見張りに戻す（また見えた時に並び直す）。通信は増やさない。
 const THUMB_FAR_PX = 600;          // 画面からこれ以上離れたら、いったん順番待ちから外す
@@ -5500,7 +5493,7 @@ function toggleReadFilter() {
   if (arts) renderArticles(arts);
 }
 
-// ─── 既読メニュー（2026-12-08）───
+// ─── 既読メニュー───
 // 「いま見ている所」「今日より前」「ぜんぶ」を選んで既読にする。ぜんぶは2回押しで確定（ブラウザの確認ダイアログは使わない）
 function _todayStr() {
   const d = new Date();
@@ -5641,7 +5634,7 @@ async function copyArticleUrl() {
     _flashCopied(btn);
   }
 }
-// タイトルの全文ツールチップ：「…」で切れている時だけ、少し止まってから出す（2026-12-08）。
+// タイトルの全文ツールチップ：「…」で切れている時だけ、少し止まってから出す。
 // 全部見えているタイトルにも出して、下の記事やボタンにかぶっていたため。
 let _titleTipTimer = null;
 let _titleTipPos = {x: 0, y: 0};
@@ -6066,7 +6059,7 @@ async function executeBulkDelete() {
   setStatusText(`✓ ${names.length}件のフィードを削除しました`);
 }
 
-// ─── 最初の画面（カテゴリが1つも無い時だけ・2026-12-19）───
+// ─── 最初の画面（カテゴリが1つも無い時だけ）───
 const TRIAL_FEEDS = [
   {name: '窓の杜', url: 'https://forest.watch.impress.co.jp/data/rss/1.0/wf/feed.rdf'},
   {name: 'NASA', url: 'https://www.nasa.gov/feed/'},
@@ -6230,7 +6223,7 @@ async function probeUrl() {
   }
 }
 
-// ─── 二重登録チェック（2026-12-08）───
+// ─── 二重登録チェック───
 // 比べるときだけ URL をならす（http/https・www.・末尾の / ・#以降・大文字小文字の違いは同じとみなす）。保存するURLは変えない。
 function normFeedUrl(u) {
   try {
@@ -7508,7 +7501,7 @@ function saveAiScrape(input){return saveAiOption(input,'ai_scrape_enabled');}
 function saveSummarySwitch(input){return saveAiOption(input,'save_ai_summary');}
 // ─── Wi-Fi アクセス設定 ───
 function setWifiAuthToggleUI(enabled) { _setSwitch('wifi-auth-toggle', 'wifi-auth-label', enabled); }
-// LAN公開のオン/オフ（2026-12-10〜。オンなら必ずユーザー名とパスワードが要る。切り替えは再起動から）
+// LAN公開のオン/オフ（オンなら必ずユーザー名とパスワードが要る。切り替えは再起動から）
 let _lanListening = false;
 async function toggleWifiAuth() {
   const label = document.getElementById('wifi-auth-label');
@@ -8351,7 +8344,7 @@ document.addEventListener('keydown', (e) => {
 
 init();
 
-// ─── 司書の吹き出し（2026-12-10〜 司書パック。何人でも・0人でもOK）───
+// ─── 司書の吹き出し（司書が0人の場合も含む）───
 // 司書は librarians\<id>\pack.json から来る（/api/librarians）。偶数番目が左、奇数番目が右。
 let _librarians = [];
 let _librariansLoaded = false;
@@ -8916,7 +8909,7 @@ function libSay(kind, vars, locked) {
 }
 function unlockLibBubbles() { Object.keys(_libLocked).forEach(k => { _libLocked[k] = false; }); }
 // ふだんのセリフ：3.5秒ごとに1人ずつ順番に入れ替える（2人なら今まで通り各7秒）。
-// 1人だけの時は7秒（3.5秒だと忙しない・2026-12-16）
+// 司書が1人のときは、セリフを読む時間を長めに取る。
 function restartFilmClock(){
   if(!_libIdleTimer)return;
   clearTimeout(_libIdleTimer);

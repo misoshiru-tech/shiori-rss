@@ -30,7 +30,7 @@ from urllib.parse import urlparse, urlunparse
 # ブラウザのふりはしないが、「Mozilla」で始まらないと弾く古いサイトでも通りやすい。
 APP_TOKEN = 'ShioriRSSReader'
 from edition import APP_VERSION, APP_INFO_URL
-# 名乗りは「アプリ名＋版＋説明ページのURL」だけ（2026-12-10 決定）。ユーザー名やIDは入れない。
+# 名乗りは「アプリ名＋版＋説明ページのURL」だけ。ユーザー名やIDは入れない。
 # 説明ページ（公開版のリポジトリ等）ができたらここにURLを入れる。空なら付けない。
 USER_AGENT = (f'Mozilla/5.0 (compatible; {APP_TOKEN}/{APP_VERSION}; +{APP_INFO_URL})' if APP_INFO_URL
               else f'Mozilla/5.0 (compatible; {APP_TOKEN}/{APP_VERSION}; personal RSS reader)')
@@ -94,9 +94,9 @@ def session():
                 s = requests.Session()
                 s.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
                 # 環境変数のプロキシを使わない。プロキシ経由だと名前を引くのがプロキシになり、
-                # つなぐ瞬間の確かめ（safe_net）が効かなくなるため（2026-12-18）
+                # つなぐ瞬間の確かめ（safe_net）が効かなくなるため
                 s.trust_env = False
-                # つなぐ瞬間にも宛先を確かめる（DNS のすり替え対策・2026-12-18）
+                # つなぐ瞬間にも宛先を確かめる（DNS のすり替え対策）
                 adapter = SafeAdapter(pool_connections=POOL_HOSTS, pool_maxsize=POOL_PER_HOST)
                 s.mount('https://', adapter)
                 s.mount('http://', adapter)

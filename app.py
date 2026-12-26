@@ -7,7 +7,7 @@ import librarians   # 司書パック（librarians\<id>\pack.json を置くだ�
 import window_state   # ウィンドウの大きさ・位置と列の幅を覚える（window_state.json）
 import safe_net   # 外へ取りに行く時、家の中・PC 自身へはつながない（つなぐ瞬間にも確かめる）
 
-# 多重起動の目印（Windows の名前付きミューテックス）は、ログを開くより前に取る（2026-12-08）。
+# 多重起動の目印（Windows の名前付きミューテックス）は、ログを開くより前に取る。
 # 先にログを開くと、2つ目の起動が動いている方の app.log を退避・上書きして消してしまうため。
 _instance_mutex = None        # 起動中はずっと握っておく（手放すと次の起動を止められない）
 _another_instance = False     # True＝別の栞がもう動いている
@@ -65,7 +65,7 @@ else:
 applog.line(f'[startup] BASE_DIR: {BASE_DIR}')
 applog.line(f'[startup] frozen (exe): {getattr(sys, "frozen", False)}')
 
-# データ（フィード・既読・設定など）は data フォルダにまとめる（2026-12-17〜・data_dir.py）。
+# データ（フィード・既読・設定など）は data フォルダにまとめる（data_dir.py）。
 # 本体の部品（templates / static / librarians / logs）は今までどおり BASE_DIR。
 import data_dir
 DATA_DIR = data_dir.setup(BASE_DIR, migrate=(__name__ == '__main__' and not _another_instance),
@@ -180,10 +180,8 @@ def _unprotect_secret(value):
     try:
         return _dpapi_crypt(value[6:], protect=False) or ''
     except Exception as e:
-        # 別のWindowsユーザー/コンテキストで暗号化された値はここに来る（DPAPIはユーザー/
-        # コンテキスト固有）。値そのものは出さず、失敗した事実だけ残す。放置すると
-        # APIキーが黙って空文字扱いになり、機能全体が原因不明のまま死ぬ
-        # （2026-07-22の事故、詳細はメモリ dpapi-cross-context-incident）。
+        # Windowsのユーザーや実行環境が異なると、DPAPIで復号できないことがある。
+        # 未設定との区別がつくよう、保存値を出さずに復号の失敗を記録する。
         applog.line(f'[settings] DPAPI decrypt FAILED (falling back to empty): {e}')
         return ''
 
@@ -730,7 +728,7 @@ app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR, st
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 
 # デフォルトのフィード設定
-# 初回は空（公開版でサイトを勝手に登録しない。2026-12-11〜）
+# 初回起動時の購読一覧は空にする。
 DEFAULT_FEEDS = {"categories": []}
 
 FEEDS_BACKUP_FILE = FEEDS_FILE + '.bak'   # 最後に正しく読めた購読リストの控え
@@ -831,7 +829,7 @@ def _redact_log_text(value):
     """例外文に混ざったURLも、ログへ渡す前に秘密部分を落とす。"""
     return re.sub(r'https?://[^\s]+', lambda match: _log_url(match.group(0)), str(value or ''))
 
-# ─── 悪用対策（2026-12-10）────────────────────────────────
+# ─── 悪用対策────────────────────────────────
 # 1日に外へ取りに行く回数のゆるい上限。ふつうの使い方では届かない数（約1万5千フィード分）。
 # 万一おかしな使われ方をしても、栞が相手サイトへ大量に通信し続けないための安全弁。設定では変えられない。
 DAILY_FETCH_LIMIT = 30000
@@ -1108,7 +1106,7 @@ def clean_html(text):
 def parse_date(entry):
     # ① feedparserがパース済みのstruct_timeを優先
     # feedparser の struct_time は世界標準時（UTC）。そのまま出すと日本時間より9時間早く見えるので、
-    # PCの時刻（日本ならJST）に直してから文字にする（2026-12-08）
+    # PCの時刻（日本ならJST）に直してから文字にする
     for attr in ['published_parsed', 'updated_parsed', 'created_parsed']:
         val = getattr(entry, attr, None)
         if val:
@@ -1248,7 +1246,7 @@ def _looks_like_image_url(url):
 
 def _first_img_in_html(raw, base_url):
     """本文HTMLの中の最初の「本物の」画像URL。遅延読み込み（src がダミーで data-src に本物）にも対応し、
-    計測用の1px画像は飛ばす（2026-12-08 までは src= だけを見ていて、ダミーの data: で諦めていた）。"""
+    計測用の1px画像は飛ばす。"""
     if not raw or '<img' not in raw.lower():
         return ''
     for m in _IMG_TAG_RE.finditer(raw):
@@ -1303,8 +1301,7 @@ def fetch_feed_content(url, conditional=False):
             return feed, None
         return feed, 'フィードの内容が空です'
 
-    # 証明書（サイトの身分証）に問題がある時は読まない。確認を外して読みに行くと、
-    # 偽のサイトと見分けられなくなるため（2026-12-18 公開前の点検でやめた）
+    # 偽サイトへの接続を防ぐため、証明書の検証に失敗しても検証を無効にして再試行しない。
     t0 = time.time()
     try:
         resp = safe_requests_get(target, headers=headers, timeout=15)
@@ -1336,7 +1333,7 @@ def _inject_cached_thumbs(articles):
                 a['thumbnail'] = cached
     return articles
 
-# 外へ取りに行くのは「登録したフィード」と「そこから来た記事」だけ（2026-12-10）。
+# 外へ取りに行くのは「登録したフィード」と「そこから来た記事」だけ。
 # 栞を任意のURLを取りに行く踏み台にさせないため。フィード追加の確認（/api/probe）は人の操作なので別。
 def _registered_feed_urls():
     try:
@@ -2106,7 +2103,7 @@ def translate_article():
     })
 
 
-# ─── 画像の手元保存（2026-11-26）───
+# ─── 画像の手元保存───
 # 一度縮小した画像を img_cache\ に保存し、2回目からは相手サーバーへ取りに行かない
 # （表示が速くなり、相手の負担も減る）。合計が上限を超えたら古い順に消す。
 IMG_CACHE_DIR = os.path.join(DATA_DIR, 'img_cache')
@@ -3378,7 +3375,7 @@ def post_settings():
             s['librarian_pick'] = data['librarian_pick']
         if 'lan_enabled' in data:
             s['lan_enabled'] = bool(data['lan_enabled'])
-        # スマホ/LANのログイン名（2026-12-10〜。前は shiori 固定）。英数字と . _ - だけ、32文字まで
+        # スマホ/LANのログイン名。英数字と . _ - だけ、32文字まで
         if 'wifi_username' in data and isinstance(data['wifi_username'], str):
             name = data['wifi_username'].strip()
             if not re.fullmatch(r'[A-Za-z0-9._-]{1,32}', name):
@@ -4041,7 +4038,7 @@ def current_librarians():
     return packs
 
 def visible_librarians(packs=None, s=None):
-    """設定で表示OFFにした司書を除いた分（2026-12-16〜）"""
+    """設定で表示OFFにした司書を除いた分"""
     s = s or load_settings()
     hidden = set(s.get('librarian_hidden') or [])
     return [p for p in (current_librarians() if packs is None else packs) if p['id'] not in hidden]
@@ -5290,14 +5287,14 @@ def save_feeds_route():
         return jsonify(success=True), 200, {'ETag': _feed_tag(data)}
 
 def lan_enabled(s=None):
-    """スマホ/LANから使えるようにするか（2026-12-10〜。初期はオフ）。
+    """スマホ/LANから使えるようにするか（初期はオフ）。
     まだ選んだことが無い人は、パスワードを設定済みなら今まで通りオン（使っていた人の動きを変えない）。"""
     s = s if s is not None else load_settings()
     if 'lan_enabled' in s:
         return bool(s['lan_enabled'])
     return bool(s.get('wifi_password'))
 
-# ─── よそのサイトからの持ち込みを断る（2026-12-18 公開前の点検）────────────
+# ─── よそのサイトからの持ち込みを断る────────────
 # PC の中からのアクセスはパスワード無しで通すので、悪いサイトがブラウザ経由で
 # 栞を動かせないようにする。
 #  1) DNS リバインディング：PC の中から来たのに、宛先の名前が自分でない → 断る
@@ -5342,7 +5339,7 @@ def check_wifi_auth():
     if request.method in ('GET', 'HEAD') and request.endpoint == 'static' and request.path in (
             '/static/shiori.png', '/static/shiori.webmanifest'):
         return None
-    # 認証を切る選択肢は廃止（2026-12-10）。LANをオンにしたら必ずパスワードを求める
+    # LANアクセスを有効にした場合は必ずパスワードを求める。
     auth = request.authorization
     expected = s.get('wifi_password', '')
     if not expected:
@@ -5422,13 +5419,9 @@ def memory_log_counters():
         return f'history_feeds={len(history)} history_articles={sum(map(len, history.values()))}'
 
 def check_single_instance():
-    """多重起動チェック（2026-12-08 強化）。
-    前はポート5959を借りてみるだけだったので、すばやく2回開くと両方とも「空いている」と判断して2つ起動した
-    （ポートを実際に使い始めるのは feeds.json 等を読んだ後のため）。
-    → Windows の名前付きミューテックスを起動直後に取る。2つ目は取れないので即やめる。
-      開発版（python app.py）と exe も同じ名前なので、どちらか一方しか起動しない。
-    ポートの確認は念のため残す（Windows以外・ミューテックスが使えない時の保険）。
-    ミューテックスはログより先に取る必要があるので、ファイル先頭で取ってある（_another_instance）。"""
+    """多重起動を防ぐ。ポートを開く前に二つのプロセスが同時に起動する場合がある。
+    Windowsではログを開く前に、開発版とexe版で共通の名前付きミューテックスを取得する。
+    Windows以外や取得処理が使えない場合に備え、ポートの使用状況も確認する。"""
     if _another_instance:
         return False
     # 既に誰かが5959で待ち受けていれば起動中

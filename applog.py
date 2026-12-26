@@ -42,7 +42,7 @@ def _base_dir():
 
 def init(rotate=True):
     """起動時に1回だけ呼ぶ。前回分を .prev.log へ退避して開き直す。
-    rotate=False：別の栞がもう動いている時（2026-12-08）。動いている方のログを消さないよう、退避せず末尾に足す。"""
+    rotate=False：別の栞がもう動いている時。動いている方のログを消さないよう、退避せず末尾に足す。"""
     global _FILE
     log_dir = os.path.join(_base_dir(), "logs")
     os.makedirs(log_dir, exist_ok=True)
